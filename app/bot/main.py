@@ -1,0 +1,136 @@
+"""Точка входа бота: python -m app.bot.main
+
+Режимы:
+- WEBHOOK_URL пуст — long polling (для разработки);
+- WEBHOOK_URL задан — webhook за nginx (для продакшена).
+В обоих режимах поднимается HTTP-сервер с /health (для healthcheck в Docker).
+"""
+
+import asyncio
+import signal
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.fsm.storage.redis import DefaultKeyBuilder, RedisStorage
+from aiogram.webhook.aiohttp_server import SimpleRequestHandler
+from aiohttp import web
+from redis.asyncio import Redis
+from sqlalchemy import text
+
+from app.bot.middlewares.context import ContextMiddleware
+from app.bot.middlewares.throttle import ThrottleMiddleware
+from app.bot.routers import admin, moderator
+from app.bot.routers.user import start as user_start
+from app.core.config import Config, get_config
+from app.core.db import make_engine, make_session_factory
+from app.core.logging import get_logger, setup_logging
+from app.services import users as users_service
+from app.services.settings import SettingsService
+
+WEBHOOK_PATH = "/webhook"
+log = get_logger("bot")
+
+
+def build_dispatcher(config: Config, redis: Redis, session_factory, settings: SettingsService):
+    # FSM-состояния живут в Redis 24 часа (раздел 12.3 ТЗ)
+    storage = RedisStorage.from_url(
+        config.redis_url,
+        key_builder=DefaultKeyBuilder(with_destiny=True),
+        state_ttl=86400,
+        data_ttl=86400,
+    )
+    dp = Dispatcher(storage=storage)
+
+    # Порядок: throttle -> context -> хендлеры (раздел 10.3 ТЗ)
+    throttle = ThrottleMiddleware(redis)
+    context = ContextMiddleware(session_factory, redis, settings)
+    for observer in (dp.message, dp.callback_query):
+        observer.outer_middleware(throttle)
+        observer.outer_middleware(context)
+
+    # Роутеры модератора и админа защищены фильтром роли на уровне роутера
+    dp.include_router(user_start.router)
+    dp.include_router(moderator.router)
+    dp.include_router(admin.router)
+    return dp
+
+
+def build_web_app(bot: Bot, dp: Dispatcher, config: Config, engine, redis: Redis) -> web.Application:
+    app = web.Application()
+
+    async def health(_: web.Request) -> web.Response:
+        try:
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+            await redis.ping()
+        except Exception:
+            log.exception("healthcheck_failed")
+            return web.json_response({"status": "error"}, status=503)
+        return web.json_response({"status": "ok"})
+
+    app.router.add_get("/health", health)
+
+    if config.use_webhook:
+        SimpleRequestHandler(
+            dispatcher=dp, bot=bot, secret_token=config.webhook_secret
+        ).register(app, path=WEBHOOK_PATH)
+    return app
+
+
+async def main() -> None:
+    config = get_config()
+    setup_logging(config.log_level)
+
+    if config.use_webhook and not config.webhook_secret:
+        raise SystemExit("WEBHOOK_SECRET обязателен, если задан WEBHOOK_URL")
+
+    engine = make_engine(config.database_url)
+    session_factory = make_session_factory(engine)
+    redis = Redis.from_url(config.redis_url, decode_responses=True)
+    settings = SettingsService(session_factory, redis)
+
+    # Первичная инициализация: настройки по умолчанию и админы из ADMIN_IDS
+    await settings.ensure_defaults()
+    async with session_factory() as session:
+        await users_service.bootstrap_admins(session, redis, config.admin_ids)
+
+    bot = Bot(config.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    dp = build_dispatcher(config, redis, session_factory, settings)
+
+    web_app = build_web_app(bot, dp, config, engine, redis)
+    runner = web.AppRunner(web_app)
+    await runner.setup()
+    await web.TCPSite(runner, "0.0.0.0", config.app_port).start()
+    log.info("http_started", port=config.app_port, webhook=config.use_webhook)
+
+    try:
+        if config.use_webhook:
+            await bot.set_webhook(
+                config.webhook_url,
+                secret_token=config.webhook_secret,
+                allowed_updates=dp.resolve_used_update_types(),
+                drop_pending_updates=False,
+            )
+            stop = asyncio.Event()
+            loop = asyncio.get_running_loop()
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                loop.add_signal_handler(sig, stop.set)
+            log.info("webhook_set", url=config.webhook_url)
+            await stop.wait()
+        else:
+            # В режиме polling webhook должен быть снят, иначе Telegram не отдаст апдейты
+            await bot.delete_webhook(drop_pending_updates=False)
+            log.info("polling_started")
+            await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        log.info("shutting_down")
+        await runner.cleanup()
+        await dp.storage.close()
+        await bot.session.close()
+        await redis.aclose()
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
