@@ -1,7 +1,8 @@
 from functools import lru_cache
+from typing import Annotated
 
 from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Config(BaseSettings):
@@ -10,7 +11,8 @@ class Config(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     bot_token: str
-    admin_ids: list[int] = []
+    # NoDecode: отключает попытку прочитать значение как JSON, разбираем сами (1,2,3)
+    admin_ids: Annotated[list[int], NoDecode] = []
 
     webhook_url: str = ""
     webhook_secret: str = ""
