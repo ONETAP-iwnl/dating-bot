@@ -51,7 +51,9 @@ SETTINGS: dict[str, SettingSpec] = {
     "PREMODERATION": SettingSpec(
         False, "Показывать новые анкеты только после одобрения модератором"
     ),
-    "DIGEST_INTERVAL_MIN": SettingSpec(10, "Период дайджеста входящих оценок, минуты", 1, 1440),
+    "DIGEST_INTERVAL_MIN": SettingSpec(
+        0, "Период дайджеста входящих оценок, минуты (0 — выключен, каждая оценка приходит сразу)", 0, 1440
+    ),
     "COMPLAINTS_DAILY_LIMIT": SettingSpec(10, "Жалоб в сутки от одного пользователя", 1, 100),
     "EDITS_DAILY_LIMIT": SettingSpec(10, "Правок текстовых полей анкеты в сутки", 1, 100),
     "AUTO_HIDE_COMPLAINTS": SettingSpec(

@@ -16,7 +16,7 @@ from app.core.rules import is_deliverable, is_match
 from app.models import Interaction, Match, Outbox, User
 from app.services import profiles as profiles_service
 
-INCOMING_THROTTLE_SECONDS = 20  # не чаще одного уведомления об оценке в 20 секунд
+INCOMING_THROTTLE_SECONDS = 20  # окно «пачки» оценок; работает, только если включён дайджест
 
 # Слияние быстрых оценок в один дайджест: счётчик растёт в уже ожидающей строке.
 # Работает благодаря уникальному индексу uq_outbox_pending_digest (миграция 0002).
@@ -51,7 +51,9 @@ async def _enqueue_incoming(
     session: AsyncSession, viewer_id: int, target_id: int, score: int, settings: dict[str, Any]
 ) -> None:
     now = datetime.now(UTC)
-    recent = await session.scalar(
+    # Дайджест выключен (по умолчанию): каждая оценка уходит отдельным уведомлением сразу
+    batching = settings["DIGEST_INTERVAL_MIN"] > 0
+    recent = batching and await session.scalar(
         select(func.count())
         .select_from(Outbox)
         .where(

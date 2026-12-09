@@ -1,8 +1,11 @@
 FROM python:3.12-slim
 
+# PYTHONPATH нужен команде `arq`: в отличие от `python -m`, она не добавляет текущую папку
+# в путь поиска модулей и находила бы пустую заглушку app из site-packages
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONPATH=/srv
 
 WORKDIR /srv
 

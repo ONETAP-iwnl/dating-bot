@@ -60,7 +60,7 @@ async def shutdown(ctx) -> None:
 class WorkerSettings:
     functions = [ping, cleanup_photos, process_outbox, cleanup_outbox]
     cron_jobs = [
-        cron(process_outbox, second=set(range(0, 60, 5)), run_at_startup=True, timeout=55),
+        cron(process_outbox, second=set(range(60)), run_at_startup=True, timeout=55),
         cron(cleanup_photos, hour=4, minute=0),  # 04:00 UTC
         cron(cleanup_outbox, hour=4, minute=10),
     ]
