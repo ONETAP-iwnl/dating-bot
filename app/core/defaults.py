@@ -39,7 +39,7 @@ class SettingSpec:
 
 SETTINGS: dict[str, SettingSpec] = {
     "MATCH_THRESHOLD": SettingSpec(6, "Порог баллов для матча", 1, 10),
-    "NOTIFY_MIN_SCORE": SettingSpec(1, "Минимальный балл, который доставляется адресату", 1, 10),
+    "NOTIFY_MIN_SCORE": SettingSpec(6, "Минимальный балл, о котором сообщаем адресату", 1, 10),
     "REVEAL_USERNAME_ON_INCOMING": SettingSpec(
         True, "Показывать юзернейм во входящей оценке"
     ),

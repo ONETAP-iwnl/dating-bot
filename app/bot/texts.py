@@ -112,7 +112,6 @@ FEED_PAUSED = "Твоя анкета на паузе. Включи её в ра�
 INCOMING_EMPTY = "Пока нет новых оценок."
 INCOMING_HEADER = "Новых оценок: {count}"
 RATED = "Оценка {score} отправлена"
-MATCH_TOAST = "💞 Взаимная симпатия! Контакт придёт сообщением."
 UNAVAILABLE = "Эта анкета уже недоступна."
 SCORE_FOOTER = "💌 Тебя оценили на {score} из 10"
 MATCH_FOOTER = "💞 Взаимная симпатия!"
@@ -122,4 +121,19 @@ BTN_SKIP_CARD = "⏭ Пропустить"
 BTN_SHOW_INCOMING = "👀 Посмотреть"
 DIGEST = "Тебе поставили новые оценки: {count}. Посмотреть?"
 MATCHES_EMPTY = "Пока нет взаимных симпатий. Оценивай анкеты, и они появятся."
-MATCHES_HEADER = "💞 Взаимные симпатии:"
+MATCHES_HEADER = "💞 Взаимные симпатии: {count}"
+INCOMING_NOTICE = "💌 Вас оценили на {score} {points}! Посмотрите, кто это."
+MATCH_NOTICE = "💞 У вас взаимная симпатия! Посмотрите, с кем."
+BTN_SEE_WHO = "👀 Посмотреть, кто это"
+BTN_SEE_MATCH = "👀 Посмотреть"
+MATCHES_HINT = "Нажми на имя, чтобы открыть анкету."
+MY_SCORE_FOOTER = "Ты поставил(а): {score} из 10"
+
+
+def points_word(score: int) -> str:
+    """Склонение: 1 балл, 2–4 балла, 5–10 баллов."""
+    if score == 1:
+        return "балл"
+    if 2 <= score <= 4:
+        return "балла"
+    return "баллов"

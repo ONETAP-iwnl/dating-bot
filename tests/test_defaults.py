@@ -6,7 +6,7 @@ from app.core.defaults import SETTINGS, defaults
 def test_defaults_match_spec():
     values = defaults()
     assert values["MATCH_THRESHOLD"] == 6
-    assert values["NOTIFY_MIN_SCORE"] == 1
+    assert values["NOTIFY_MIN_SCORE"] == 6
     assert values["MIN_AGE"] == 18
     assert values["MAX_PHOTOS"] == 3
     assert values["DESCRIPTION_MAX"] == 500

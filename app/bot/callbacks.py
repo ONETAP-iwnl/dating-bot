@@ -4,7 +4,12 @@
   f — лента: после ответа показываем следующую анкету из ленты;
   i — список «Мне поставили оценки»: следующую необработанную входящую;
   n — присланное уведомление: просто убираем кнопки;
-  m — карточка матча: кнопок оценки нет.
+  m — карточка матча: кнопок оценки нет, только листание фото.
+
+Кнопки в уведомлениях открывают карточку отдельным сообщением:
+  ov:{id}:n — «Посмотреть, кто это» (кто-то поставил оценку);
+  ov:{id}:m — «Посмотреть» (взаимная симпатия);
+  mt:{id}   — анкета из списка «Взаимные».
 
 Без внешних зависимостей, чтобы проверять тестами.
 """
@@ -13,12 +18,16 @@ import re
 
 RATE_PATTERN = r"^r:\d+:(?:10|[1-9]):[fin]$"
 SKIP_PATTERN = r"^s:\d+:[fin]$"
-NAV_PATTERN = r"^fp:\d+:\d+:[fin]$"
+NAV_PATTERN = r"^fp:\d+:\d+:[finm]$"
+OPEN_PATTERN = r"^ov:\d+:[nm]$"
+MATCH_PATTERN = r"^mt:\d+$"
 INCOMING_OPEN = "inc:open"
 
 _RATE = re.compile(RATE_PATTERN)
 _SKIP = re.compile(SKIP_PATTERN)
 _NAV = re.compile(NAV_PATTERN)
+_OPEN = re.compile(OPEN_PATTERN)
+_MATCH = re.compile(MATCH_PATTERN)
 
 
 def rate_data(target_id: int, score: int, mode: str) -> str:
@@ -53,3 +62,24 @@ def parse_nav(data: str | None) -> tuple[int, int, str] | None:
         return None
     _, target, index, mode = data.split(":")
     return int(target), int(index), mode
+
+
+def open_data(target_id: int, mode: str) -> str:
+    return f"ov:{target_id}:{mode}"
+
+
+def match_data(target_id: int) -> str:
+    return f"mt:{target_id}"
+
+
+def parse_open(data: str | None) -> tuple[int, str] | None:
+    if not data or not _OPEN.match(data):
+        return None
+    _, target, mode = data.split(":")
+    return int(target), mode
+
+
+def parse_match(data: str | None) -> int | None:
+    if not data or not _MATCH.match(data):
+        return None
+    return int(data.split(":")[1])

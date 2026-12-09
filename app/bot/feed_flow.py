@@ -4,12 +4,11 @@ from typing import Any
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import LinkPreviewOptions, Message
+from aiogram.types import Message
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot import cards, keyboards, texts
-from app.bot.captions import esc
 from app.bot.feed_view import build_card
 from app.services import feed as feed_service
 from app.services import profiles as profiles_service
@@ -129,13 +128,8 @@ async def show_matches(bot: Bot, session: AsyncSession, user_id: int) -> None:
     if not matches:
         await bot.send_message(user_id, texts.MATCHES_EMPTY)
         return
-    lines = [texts.MATCHES_HEADER]
-    for nickname, age, username in matches:
-        safe = keyboards.safe_username(username)
-        if safe:
-            lines.append(f'• <a href="https://t.me/{safe}">{esc(nickname)}</a>, {age} — @{safe}')
-        else:
-            lines.append(f"• {esc(nickname)}, {age} (нет юзернейма)")
     await bot.send_message(
-        user_id, "\n".join(lines), link_preview_options=LinkPreviewOptions(is_disabled=True)
+        user_id,
+        f"{texts.MATCHES_HEADER.format(count=len(matches))}\n{texts.MATCHES_HINT}",
+        reply_markup=keyboards.matches_kb(matches),
     )

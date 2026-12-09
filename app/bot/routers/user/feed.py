@@ -65,9 +65,8 @@ async def on_rate(
         return
     if result.status == "unavailable":
         await callback.answer(texts.UNAVAILABLE)
-    elif result.status == "rated" and result.matched:
-        await callback.answer(texts.MATCH_TOAST, show_alert=True)
     elif result.status == "rated":
+        # О взаимной симпатии сообщит отдельное уведомление с кнопкой «Посмотреть»
         await callback.answer(texts.RATED.format(score=score))
     else:  # duplicate: двойное нажатие, повторную оценку не принимаем
         await callback.answer()
@@ -119,7 +118,12 @@ async def on_photo_nav(
     target_id, index, mode = parsed
     viewer_id = callback.from_user.id
 
-    if not await feed_service.may_act(session, redis, viewer_id, target_id):
+    allowed = (
+        await feed_service.is_matched(session, viewer_id, target_id)
+        if mode == "m"
+        else await feed_service.may_act(session, redis, viewer_id, target_id)
+    )
+    if not allowed:
         await callback.answer(texts.STALE_BUTTON)
         return
     view = await build_card(session, viewer_id, target_id, mode, index, app_settings)
@@ -143,3 +147,78 @@ async def on_open_incoming(
     await feed_flow.start_incoming(
         bot, session, redis, photo_storage, callback.from_user.id, app_settings
     )
+
+
+async def _open_card(
+    callback: CallbackQuery,
+    bot: Bot,
+    session: AsyncSession,
+    storage: PhotoStorage,
+    target_id: int,
+    mode: str,
+    settings: dict[str, Any],
+) -> bool:
+    """Присылает анкету отдельным сообщением. False, если показывать её уже нельзя."""
+    view = await build_card(session, callback.from_user.id, target_id, mode, 0, settings)
+    if view is None:
+        await callback.answer(texts.UNAVAILABLE, show_alert=True)
+        return False
+    await cards.send_photo_card(
+        bot, callback.from_user.id, view.photo, session, storage, view.caption, view.markup
+    )
+    return True
+
+
+@router.callback_query(F.data.regexp(callbacks.OPEN_PATTERN))
+async def on_open_view(
+    callback: CallbackQuery,
+    bot: Bot,
+    session: AsyncSession,
+    photo_storage: PhotoStorage,
+    app_settings: dict[str, Any],
+) -> None:
+    """Кнопка в уведомлении: «Посмотреть, кто это» (n) или «Посмотреть» при взаимной симпатии (m)."""
+    parsed = callbacks.parse_open(callback.data)
+    if parsed is None:
+        await callback.answer(texts.STALE_BUTTON)
+        return
+    target_id, mode = parsed
+    viewer_id = callback.from_user.id
+
+    if mode == "m":
+        allowed = await feed_service.is_matched(session, viewer_id, target_id)
+    else:
+        allowed = await feed_service.incoming_score(session, viewer_id, target_id) is not None
+    if not allowed:
+        await callback.answer(texts.STALE_BUTTON)
+        return
+
+    shown = await _open_card(callback, bot, session, photo_storage, target_id, mode, app_settings)
+    if not shown:
+        return
+    await callback.answer()
+    if isinstance(callback.message, Message):
+        # Кнопка своё дело сделала: убираем её, текст уведомления остаётся
+        try:
+            await callback.message.edit_reply_markup(reply_markup=None)
+        except TelegramBadRequest:
+            pass
+
+
+@router.callback_query(F.data.regexp(callbacks.MATCH_PATTERN))
+async def on_open_match(
+    callback: CallbackQuery,
+    bot: Bot,
+    session: AsyncSession,
+    photo_storage: PhotoStorage,
+    app_settings: dict[str, Any],
+) -> None:
+    """Кнопка в списке «Взаимные»: открыть анкету."""
+    target_id = callbacks.parse_match(callback.data)
+    if target_id is None or not await feed_service.is_matched(
+        session, callback.from_user.id, target_id
+    ):
+        await callback.answer(texts.STALE_BUTTON)
+        return
+    if await _open_card(callback, bot, session, photo_storage, target_id, "m", app_settings):
+        await callback.answer()

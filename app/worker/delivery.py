@@ -5,8 +5,6 @@
 """
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
-
 from aiogram import Bot
 from aiogram.exceptions import (
     TelegramAPIError,
@@ -18,12 +16,10 @@ from redis.asyncio import Redis
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.bot import cards, keyboards, texts
-from app.bot.feed_view import build_card
+from app.bot import keyboards, texts
 from app.core.logging import get_logger
 from app.models import Outbox, User
-from app.services.settings import SettingsService
-from app.storage.base import PhotoStorage
+from app.services import profiles as profiles_service
 
 log = get_logger("delivery")
 
@@ -37,11 +33,12 @@ KEEP_DAYS = 7
 async def _deliver(
     bot: Bot,
     session: AsyncSession,
-    storage: PhotoStorage,
     row: Outbox,
-    settings: dict[str, Any],
 ) -> None:
-    """Отправляет одно сообщение. Исключения Telegram обрабатывает вызывающий код."""
+    """Отправляет одно сообщение. Исключения Telegram обрабатывает вызывающий код.
+
+    Анкету в уведомлении не показываем: человек сначала видит текст и кнопку, а карточка
+    собирается ботом по нажатию (app/bot/routers/user/feed.py)."""
     payload = row.payload
     if row.type == "digest":
         await bot.send_message(
@@ -51,14 +48,22 @@ async def _deliver(
         )
         return
 
-    mode = "n" if row.type == "incoming_rating" else "m"
-    other_id = int(payload["from_id"] if row.type == "incoming_rating" else payload["other_id"])
-    view = await build_card(session, row.user_id, other_id, mode, 0, settings)
-    if view is None:
-        # Анкета за это время скрыта, удалена или на паузе: уведомлять не о чем
+    if row.type == "incoming_rating":
+        other_id = int(payload["from_id"])
+        score = int(payload["score"])
+        text = texts.INCOMING_NOTICE.format(score=score, points=texts.points_word(score))
+        mode, allowed = "n", ("active",)
+    else:
+        other_id = int(payload["other_id"])
+        text = texts.MATCH_NOTICE
+        mode, allowed = "m", ("active", "paused")
+
+    other = await profiles_service.get_profile(session, other_id)
+    if not profiles_service.is_ready(other) or other.status not in allowed:
+        # За время ожидания анкета скрыта, удалена или на паузе: уведомлять не о чем
         log.info("outbox_skipped", id=row.id, type=row.type)
         return
-    await cards.send_photo_card(bot, row.user_id, view.photo, session, storage, view.caption, view.markup)
+    await bot.send_message(row.user_id, text, reply_markup=keyboards.open_kb(other_id, mode))
 
 
 async def _mark_blocked(session: AsyncSession, user_id: int) -> None:
@@ -74,11 +79,8 @@ async def process_outbox(ctx) -> int:
 
     bot: Bot = ctx["bot"]
     session_factory: async_sessionmaker[AsyncSession] = ctx["session_factory"]
-    settings_service: SettingsService = ctx["settings"]
-    storage: PhotoStorage = ctx["storage"]
     sent = 0
     try:
-        settings = await settings_service.get_all()
         for _ in range(BATCH_LIMIT):
             async with session_factory() as session:
                 row = (
@@ -94,7 +96,7 @@ async def process_outbox(ctx) -> int:
                     break
                 row_id, user_id = row.id, row.user_id
                 try:
-                    await _deliver(bot, session, storage, row, settings)
+                    await _deliver(bot, session, row)
                     row.status = "sent"
                     sent += 1
                 except TelegramRetryAfter as error:

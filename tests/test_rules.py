@@ -95,3 +95,21 @@ def test_rate_pattern_matches_parse():
     for score in range(1, 11):
         assert re.match(callbacks.RATE_PATTERN, callbacks.rate_data(1, score, "f"))
     assert not re.match(callbacks.RATE_PATTERN, "r:1:11:f")
+
+
+def test_new_callbacks_roundtrip():
+    assert callbacks.parse_open(callbacks.open_data(55, "n")) == (55, "n")
+    assert callbacks.parse_open(callbacks.open_data(55, "m")) == (55, "m")
+    assert callbacks.parse_open("ov:55:f") is None
+    assert callbacks.parse_match(callbacks.match_data(77)) == 77
+    assert callbacks.parse_match("mt:abc") is None
+    assert callbacks.parse_nav(callbacks.nav_data(77, 1, "m")) == (77, 1, "m")
+    assert len(callbacks.open_data(9_999_999_999_999_999, "n").encode()) <= 64
+
+
+def test_points_word():
+    from app.bot.texts import points_word
+
+    assert [points_word(n) for n in (1, 2, 4, 5, 6, 10)] == [
+        "балл", "балла", "балла", "баллов", "баллов", "баллов",
+    ]

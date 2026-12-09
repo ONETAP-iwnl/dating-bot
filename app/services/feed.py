@@ -241,14 +241,13 @@ async def incoming_score(session: AsyncSession, viewer_id: int, rater_id: int) -
 
 async def list_matches(
     session: AsyncSession, user_id: int, limit: int = 20
-) -> list[tuple[str, int, str | None]]:
-    """Матчи пользователя: (ник, возраст, юзернейм). Забаненных и стёртых не показываем."""
+) -> list[tuple[int, str, int]]:
+    """Матчи пользователя: (id, ник, возраст). Забаненных и стёртых не показываем."""
     partner = case((Match.user_a == user_id, Match.user_b), else_=Match.user_a)
     stmt = (
-        select(Profile.nickname, Profile.age, User.username)
+        select(Profile.user_id, Profile.nickname, Profile.age)
         .select_from(Match)
         .join(Profile, Profile.user_id == partner)
-        .join(User, User.id == Profile.user_id)
         .where(
             or_(Match.user_a == user_id, Match.user_b == user_id),
             Profile.status.in_(("active", "paused")),
@@ -257,4 +256,11 @@ async def list_matches(
         .order_by(Match.created_at.desc())
         .limit(limit)
     )
-    return [(row.nickname, row.age, row.username) for row in (await session.execute(stmt)).all()]
+    return [(row.user_id, row.nickname, row.age) for row in (await session.execute(stmt)).all()]
+
+
+async def is_matched(session: AsyncSession, user_id: int, other_id: int) -> bool:
+    low, high = sorted((user_id, other_id))
+    return bool(
+        await session.scalar(select(exists().where(Match.user_a == low, Match.user_b == high)))
+    )

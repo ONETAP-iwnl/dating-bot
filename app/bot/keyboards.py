@@ -146,7 +146,7 @@ def card_kb(
 ) -> InlineKeyboardMarkup | None:
     """Кнопки карточки: ссылка на юзернейм, листание фото, оценки 1–10, «Пропустить».
 
-    Режим m (матч) показывает только ссылку на юзернейм."""
+    Режим m (матч) показывает ссылку на юзернейм и листание фото, без оценок."""
     rows: list[list[InlineKeyboardButton]] = []
     if link_username:
         rows.append(
@@ -157,19 +157,19 @@ def card_kb(
                 )
             ]
         )
+    if photo_count > 1:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="◀", callback_data=callbacks.nav_data(target_id, (index - 1) % photo_count, mode)
+                ),
+                InlineKeyboardButton(text=f"{index + 1}/{photo_count}", callback_data="noop"),
+                InlineKeyboardButton(
+                    text="▶", callback_data=callbacks.nav_data(target_id, (index + 1) % photo_count, mode)
+                ),
+            ]
+        )
     if mode != "m":
-        if photo_count > 1:
-            rows.append(
-                [
-                    InlineKeyboardButton(
-                        text="◀", callback_data=callbacks.nav_data(target_id, (index - 1) % photo_count, mode)
-                    ),
-                    InlineKeyboardButton(text=f"{index + 1}/{photo_count}", callback_data="noop"),
-                    InlineKeyboardButton(
-                        text="▶", callback_data=callbacks.nav_data(target_id, (index + 1) % photo_count, mode)
-                    ),
-                ]
-            )
         for scores in (range(1, 6), range(6, 11)):
             rows.append(
                 [
@@ -191,3 +191,14 @@ def card_kb(
 
 def digest_kb() -> InlineKeyboardMarkup:
     return kb([(texts.BTN_SHOW_INCOMING, callbacks.INCOMING_OPEN)])
+
+
+def open_kb(target_id: int, mode: str) -> InlineKeyboardMarkup:
+    """Кнопка в уведомлении: открыть анкету того, кто оценил (n) или матч (m)."""
+    label = texts.BTN_SEE_WHO if mode == "n" else texts.BTN_SEE_MATCH
+    return kb([(label, callbacks.open_data(target_id, mode))])
+
+
+def matches_kb(matches: list[tuple[int, str, int]]) -> InlineKeyboardMarkup:
+    """Список «Взаимные»: по кнопке на человека, (id, ник, возраст)."""
+    return kb(*[[(f"{nickname}, {age}", callbacks.match_data(user_id))] for user_id, nickname, age in matches])

@@ -58,7 +58,16 @@ async def build_card(
         if settings["REVEAL_USERNAME_ON_INCOMING"]:
             link = username
     elif mode == "m":
-        footer = texts.MATCH_FOOTER if username else f"{texts.MATCH_FOOTER}\n{texts.MATCH_NO_USERNAME}"
+        lines = [texts.MATCH_FOOTER]
+        theirs = await feed_service.incoming_score(session, viewer_id, target_id)
+        mine = await feed_service.incoming_score(session, target_id, viewer_id)
+        if theirs is not None:
+            lines.append(texts.SCORE_FOOTER.format(score=theirs))
+        if mine is not None:
+            lines.append(texts.MY_SCORE_FOOTER.format(score=mine))
+        if not username:
+            lines.append(texts.MATCH_NO_USERNAME)
+        footer = "\n".join(lines)
         link = username
 
     caption = card_caption(profile.nickname, profile.age, profile.group_name, profile.description, footer)
