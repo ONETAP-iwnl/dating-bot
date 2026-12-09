@@ -53,6 +53,7 @@ SETTINGS: dict[str, SettingSpec] = {
     ),
     "DIGEST_INTERVAL_MIN": SettingSpec(10, "Период дайджеста входящих оценок, минуты", 1, 1440),
     "COMPLAINTS_DAILY_LIMIT": SettingSpec(10, "Жалоб в сутки от одного пользователя", 1, 100),
+    "EDITS_DAILY_LIMIT": SettingSpec(10, "Правок текстовых полей анкеты в сутки", 1, 100),
     "AUTO_HIDE_COMPLAINTS": SettingSpec(
         5, "Сколько разных жалобщиков скрывают анкету до решения модератора (0 — выключено)", 0, 100
     ),

@@ -21,12 +21,17 @@ from sqlalchemy import text
 from app.bot.middlewares.context import ContextMiddleware
 from app.bot.middlewares.throttle import ThrottleMiddleware
 from app.bot.routers import admin, moderator
-from app.bot.routers.user import start as user_start
+from app.bot.routers.user import commands as user_commands
+from app.bot.routers.user import fallback as user_fallback
+from app.bot.routers.user import menu as user_menu
+from app.bot.routers.user import profile as user_profile
+from app.bot.routers.user import registration as user_registration
 from app.core.config import Config, get_config
 from app.core.db import make_engine, make_session_factory
 from app.core.logging import get_logger, setup_logging
 from app.services import users as users_service
 from app.services.settings import SettingsService
+from app.storage.local import LocalDisk
 
 WEBHOOK_PATH = "/webhook"
 log = get_logger("bot")
@@ -41,6 +46,9 @@ def build_dispatcher(config: Config, redis: Redis, session_factory, settings: Se
         data_ttl=86400,
     )
     dp = Dispatcher(storage=storage)
+    # Эти объекты хендлеры получают по имени параметра (redis, photo_storage)
+    dp["redis"] = redis
+    dp["photo_storage"] = LocalDisk(config.photo_dir)
 
     # Порядок: throttle -> context -> хендлеры (раздел 10.3 ТЗ)
     throttle = ThrottleMiddleware(redis)
@@ -49,10 +57,18 @@ def build_dispatcher(config: Config, redis: Redis, session_factory, settings: Se
         observer.outer_middleware(throttle)
         observer.outer_middleware(context)
 
-    # Роутеры модератора и админа защищены фильтром роли на уровне роутера
-    dp.include_router(user_start.router)
+    # Порядок важен: побеждает первый подходящий хендлер.
+    # 1. кнопки меню и команды сбрасывают любой диалог и работают в любом состоянии;
+    # 2. роутеры модератора и админа закрыты фильтром роли (для остальных пропускают дальше);
+    # 3. регистрация и правка анкеты ловят ответы по состоянию FSM;
+    # 4. fallback ловит устаревшие кнопки и должен стоять последним.
+    dp.include_router(user_menu.router)
+    dp.include_router(user_commands.router)
     dp.include_router(moderator.router)
     dp.include_router(admin.router)
+    dp.include_router(user_registration.router)
+    dp.include_router(user_profile.router)
+    dp.include_router(user_fallback.router)
     return dp
 
 

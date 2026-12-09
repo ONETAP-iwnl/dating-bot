@@ -1,0 +1,25 @@
+from aiogram.fsm.state import State, StatesGroup
+
+
+class RegStates(StatesGroup):
+    """Регистрация (раздел 12.3 ТЗ). Порядок шагов задан в routers/user/registration.py."""
+
+    age_confirm = State()
+    gender = State()
+    looking_for = State()
+    nickname = State()
+    age = State()
+    group = State()
+    description = State()
+    photos = State()
+    confirm = State()
+
+
+class EditStates(StatesGroup):
+    """Правка анкеты. Пол и «кого показывать» меняются кнопками, состояний не требуют."""
+
+    nickname = State()
+    age = State()
+    group = State()
+    description = State()
+    photos = State()

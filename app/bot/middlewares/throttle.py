@@ -2,7 +2,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from aiogram import BaseMiddleware
-from aiogram.types import CallbackQuery, TelegramObject
+from aiogram.types import CallbackQuery, Message, TelegramObject
 from redis.asyncio import Redis
 
 THROTTLE_MS = 500
@@ -26,6 +26,10 @@ class ThrottleMiddleware(BaseMiddleware):
     ) -> Any:
         user = data.get("event_from_user")
         if user is None:
+            return await handler(event, data)
+        # Фото из альбома приходят пачкой в один момент. Их защищают суточный лимит
+        # загрузок и блокировка на пользователя (photo_intake), а не этот лимит.
+        if isinstance(event, Message) and event.photo:
             return await handler(event, data)
         allowed = await self.redis.set(f"throttle:{user.id}", 1, nx=True, px=THROTTLE_MS)
         if not allowed:
