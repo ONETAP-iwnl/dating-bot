@@ -1,0 +1,145 @@
+"""Оценки и пропуски карточек, листание фото, список входящих оценок (раздел 4 ТЗ)."""
+
+from typing import Any
+
+from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import CallbackQuery, Message
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.bot import callbacks, cards, feed_flow, texts
+from app.bot.feed_view import build_card
+from app.services import feed as feed_service
+from app.services import profiles as profiles_service
+from app.services import ratings as ratings_service
+from app.storage.base import PhotoStorage
+
+router = Router(name="user_feed")
+
+
+async def _after_answer(
+    callback: CallbackQuery,
+    bot: Bot,
+    session: AsyncSession,
+    redis: Redis,
+    storage: PhotoStorage,
+    mode: str,
+    settings: dict[str, Any],
+) -> None:
+    """Что показать после оценки или пропуска, в зависимости от того, откуда карточка."""
+    message = callback.message if isinstance(callback.message, Message) else None
+    if mode in ("f", "i"):
+        await feed_flow.advance(bot, session, redis, storage, callback.from_user.id, mode, settings, message)
+    elif message is not None:
+        # Присланное уведомление: карточку оставляем, кнопки убираем
+        try:
+            await message.edit_reply_markup(reply_markup=None)
+        except TelegramBadRequest:
+            pass
+
+
+@router.callback_query(F.data.regexp(callbacks.RATE_PATTERN))
+async def on_rate(
+    callback: CallbackQuery,
+    bot: Bot,
+    session: AsyncSession,
+    redis: Redis,
+    photo_storage: PhotoStorage,
+    app_settings: dict[str, Any],
+) -> None:
+    parsed = callbacks.parse_rate(callback.data)
+    if parsed is None:
+        await callback.answer(texts.STALE_BUTTON)
+        return
+    target_id, score, mode = parsed
+    viewer_id = callback.from_user.id
+
+    if not await feed_service.may_act(session, redis, viewer_id, target_id):
+        await callback.answer(texts.STALE_BUTTON)
+        return
+
+    result = await ratings_service.rate(session, viewer_id, target_id, score, app_settings)
+    if result.status == "forbidden":
+        await callback.answer(texts.FEED_PAUSED, show_alert=True)
+        return
+    if result.status == "unavailable":
+        await callback.answer(texts.UNAVAILABLE)
+    elif result.status == "rated" and result.matched:
+        await callback.answer(texts.MATCH_TOAST, show_alert=True)
+    elif result.status == "rated":
+        await callback.answer(texts.RATED.format(score=score))
+    else:  # duplicate: двойное нажатие, повторную оценку не принимаем
+        await callback.answer()
+    await _after_answer(callback, bot, session, redis, photo_storage, mode, app_settings)
+
+
+@router.callback_query(F.data.regexp(callbacks.SKIP_PATTERN))
+async def on_skip(
+    callback: CallbackQuery,
+    bot: Bot,
+    session: AsyncSession,
+    redis: Redis,
+    photo_storage: PhotoStorage,
+    app_settings: dict[str, Any],
+) -> None:
+    parsed = callbacks.parse_skip(callback.data)
+    if parsed is None:
+        await callback.answer(texts.STALE_BUTTON)
+        return
+    target_id, mode = parsed
+    viewer_id = callback.from_user.id
+
+    if not await feed_service.may_act(session, redis, viewer_id, target_id):
+        await callback.answer(texts.STALE_BUTTON)
+        return
+    viewer = await profiles_service.get_profile(session, viewer_id)
+    if not profiles_service.is_ready(viewer):
+        await callback.answer(texts.NEED_PROFILE, show_alert=True)
+        return
+
+    await ratings_service.skip(session, viewer_id, target_id)
+    await callback.answer()
+    await _after_answer(callback, bot, session, redis, photo_storage, mode, app_settings)
+
+
+@router.callback_query(F.data.regexp(callbacks.NAV_PATTERN))
+async def on_photo_nav(
+    callback: CallbackQuery,
+    session: AsyncSession,
+    redis: Redis,
+    photo_storage: PhotoStorage,
+    app_settings: dict[str, Any],
+) -> None:
+    parsed = callbacks.parse_nav(callback.data)
+    message = callback.message if isinstance(callback.message, Message) else None
+    if parsed is None or message is None:
+        await callback.answer(texts.STALE_BUTTON)
+        return
+    target_id, index, mode = parsed
+    viewer_id = callback.from_user.id
+
+    if not await feed_service.may_act(session, redis, viewer_id, target_id):
+        await callback.answer(texts.STALE_BUTTON)
+        return
+    view = await build_card(session, viewer_id, target_id, mode, index, app_settings)
+    if view is None:
+        await callback.answer(texts.UNAVAILABLE)
+        return
+    await cards.edit_photo_card(message, view.photo, session, photo_storage, view.caption, view.markup)
+    await callback.answer()
+
+
+@router.callback_query(F.data == callbacks.INCOMING_OPEN)
+async def on_open_incoming(
+    callback: CallbackQuery,
+    bot: Bot,
+    session: AsyncSession,
+    redis: Redis,
+    photo_storage: PhotoStorage,
+    app_settings: dict[str, Any],
+) -> None:
+    await callback.answer()
+    await feed_flow.start_incoming(
+        bot, session, redis, photo_storage, callback.from_user.id, app_settings
+    )

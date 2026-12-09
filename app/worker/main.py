@@ -2,18 +2,24 @@
 
 Сейчас — каркас. Задачи появятся по этапам (раздел 13 ТЗ):
 - этап 1: уборка файлов удалённых фото (готово);
-- этап 2: отправка уведомлений из outbox, дайджесты входящих оценок;
+- этап 2: отправка уведомлений из outbox, дайджесты входящих оценок (готово);
 - этап 4: ночной срез статистики в daily_stats.
 """
 
+from aiogram import Bot
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
 from arq import cron
 from arq.connections import RedisSettings
+from redis.asyncio import Redis
 
 from app.core.config import get_config
 from app.core.db import make_engine, make_session_factory
 from app.core.logging import get_logger, setup_logging
 from app.services import photos as photos_service
+from app.services.settings import SettingsService
 from app.storage.local import LocalDisk
+from app.worker.delivery import cleanup_outbox, process_outbox
 
 log = get_logger("worker")
 
@@ -37,17 +43,27 @@ async def startup(ctx) -> None:
     ctx["engine"] = engine
     ctx["session_factory"] = make_session_factory(engine)
     ctx["storage"] = LocalDisk(config.photo_dir)
+    # ctx["redis"] занят самим arq, поэтому для кэша и блокировок отдельное подключение
+    ctx["cache"] = Redis.from_url(config.redis_url, decode_responses=True)
+    ctx["settings"] = SettingsService(ctx["session_factory"], ctx["cache"])
+    ctx["bot"] = Bot(config.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     log.info("worker_started")
 
 
 async def shutdown(ctx) -> None:
+    await ctx["bot"].session.close()
+    await ctx["cache"].aclose()
     await ctx["engine"].dispose()
     log.info("worker_stopped")
 
 
 class WorkerSettings:
-    functions = [ping, cleanup_photos]
-    cron_jobs = [cron(cleanup_photos, hour=4, minute=0)]  # 04:00 UTC
+    functions = [ping, cleanup_photos, process_outbox, cleanup_outbox]
+    cron_jobs = [
+        cron(process_outbox, second=set(range(0, 60, 5)), run_at_startup=True, timeout=55),
+        cron(cleanup_photos, hour=4, minute=0),  # 04:00 UTC
+        cron(cleanup_outbox, hour=4, minute=10),
+    ]
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(get_config().redis_url)

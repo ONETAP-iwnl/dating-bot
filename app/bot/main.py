@@ -22,6 +22,7 @@ from app.bot.middlewares.context import ContextMiddleware
 from app.bot.middlewares.throttle import ThrottleMiddleware
 from app.bot.routers import admin, moderator
 from app.bot.routers.user import commands as user_commands
+from app.bot.routers.user import feed as user_feed
 from app.bot.routers.user import fallback as user_fallback
 from app.bot.routers.user import menu as user_menu
 from app.bot.routers.user import profile as user_profile
@@ -68,6 +69,7 @@ def build_dispatcher(config: Config, redis: Redis, session_factory, settings: Se
     dp.include_router(admin.router)
     dp.include_router(user_registration.router)
     dp.include_router(user_profile.router)
+    dp.include_router(user_feed.router)
     dp.include_router(user_fallback.router)
     return dp
 

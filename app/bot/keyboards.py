@@ -5,7 +5,9 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
 )
 
-from app.bot import texts
+import re
+
+from app.bot import callbacks, texts
 from app.core.roles import Role, has_role
 
 Button = tuple[str, str]  # (текст, callback_data)
@@ -127,3 +129,65 @@ def photo_manager_kb(count: int) -> InlineKeyboardMarkup:
     rows.append([(texts.BTN_REPLACE_ALL, "ph:replace")])
     rows.append([(texts.BTN_DONE, "ph:done")])
     return kb(*rows)
+
+
+# --- карточки чужих анкет ------------------------------------------------------------------------
+
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,32}$")
+
+
+def safe_username(username: str | None) -> str | None:
+    """Юзернейм, из которого можно безопасно собрать ссылку t.me, иначе None."""
+    return username if username and _USERNAME_RE.match(username) else None
+
+
+def card_kb(
+    target_id: int, mode: str, photo_count: int, index: int, link_username: str | None = None
+) -> InlineKeyboardMarkup | None:
+    """Кнопки карточки: ссылка на юзернейм, листание фото, оценки 1–10, «Пропустить».
+
+    Режим m (матч) показывает только ссылку на юзернейм."""
+    rows: list[list[InlineKeyboardButton]] = []
+    if link_username:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=texts.BTN_WRITE.format(username=link_username),
+                    url=f"https://t.me/{link_username}",
+                )
+            ]
+        )
+    if mode != "m":
+        if photo_count > 1:
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text="◀", callback_data=callbacks.nav_data(target_id, (index - 1) % photo_count, mode)
+                    ),
+                    InlineKeyboardButton(text=f"{index + 1}/{photo_count}", callback_data="noop"),
+                    InlineKeyboardButton(
+                        text="▶", callback_data=callbacks.nav_data(target_id, (index + 1) % photo_count, mode)
+                    ),
+                ]
+            )
+        for scores in (range(1, 6), range(6, 11)):
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=str(score), callback_data=callbacks.rate_data(target_id, score, mode)
+                    )
+                    for score in scores
+                ]
+            )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=texts.BTN_SKIP_CARD, callback_data=callbacks.skip_data(target_id, mode)
+                )
+            ]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+
+
+def digest_kb() -> InlineKeyboardMarkup:
+    return kb([(texts.BTN_SHOW_INCOMING, callbacks.INCOMING_OPEN)])

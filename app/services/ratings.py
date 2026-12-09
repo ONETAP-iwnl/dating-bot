@@ -1,0 +1,151 @@
+"""Оценки, пропуски, матчи и постановка уведомлений (разделы 5.1–5.3 ТЗ).
+
+Запись оценки, проверка матча и постановка уведомления в outbox выполняются в одной
+транзакции: не бывает матча без уведомления и наоборот. Сервис не зависит от aiogram.
+"""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import func, select, text
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.rules import is_deliverable, is_match
+from app.models import Interaction, Match, Outbox, User
+from app.services import profiles as profiles_service
+
+INCOMING_THROTTLE_SECONDS = 20  # не чаще одного уведомления об оценке в 20 секунд
+
+# Слияние быстрых оценок в один дайджест: счётчик растёт в уже ожидающей строке.
+# Работает благодаря уникальному индексу uq_outbox_pending_digest (миграция 0002).
+DIGEST_SQL = text(
+    """
+    INSERT INTO outbox (user_id, type, payload, send_after)
+    VALUES (:user_id, 'digest', jsonb_build_object('count', 1), :send_after)
+    ON CONFLICT (user_id) WHERE type = 'digest' AND status = 'pending'
+    DO UPDATE SET payload = jsonb_build_object('count', (outbox.payload->>'count')::int + 1)
+    """
+)
+
+
+@dataclass(frozen=True)
+class RateResult:
+    # rated — оценка записана; duplicate — уже оценивал или пропускал;
+    # unavailable — анкета адресата недоступна; forbidden — оценивать сейчас нельзя
+    status: str
+    matched: bool = False
+
+
+async def _can_notify(session: AsyncSession, target_id: int, settings: dict[str, Any]) -> bool:
+    """Адресат активен: не заблокировал бота и заходил в последние INACTIVE_DAYS дней."""
+    user = await session.get(User, target_id)
+    if user is None or user.is_blocked_bot:
+        return False
+    border = datetime.now(UTC) - timedelta(days=settings["INACTIVE_DAYS"])
+    return user.last_active_at >= border
+
+
+async def _enqueue_incoming(
+    session: AsyncSession, viewer_id: int, target_id: int, score: int, settings: dict[str, Any]
+) -> None:
+    now = datetime.now(UTC)
+    recent = await session.scalar(
+        select(func.count())
+        .select_from(Outbox)
+        .where(
+            Outbox.user_id == target_id,
+            Outbox.type == "incoming_rating",
+            Outbox.created_at > now - timedelta(seconds=INCOMING_THROTTLE_SECONDS),
+        )
+    )
+    if not recent:
+        session.add(
+            Outbox(
+                user_id=target_id,
+                type="incoming_rating",
+                payload={"from_id": viewer_id, "score": score},
+            )
+        )
+        return
+    # Оценки идут пачкой: вместо отдельных сообщений копим дайджест
+    send_after = now + timedelta(minutes=settings["DIGEST_INTERVAL_MIN"])
+    await session.execute(DIGEST_SQL, {"user_id": target_id, "send_after": send_after})
+
+
+async def rate(
+    session: AsyncSession, viewer_id: int, target_id: int, score: int, settings: dict[str, Any]
+) -> RateResult:
+    if viewer_id == target_id or not 1 <= score <= 10:
+        return RateResult("unavailable")
+
+    viewer = await profiles_service.get_profile(session, viewer_id)
+    target = await profiles_service.get_profile(session, target_id)
+    if not profiles_service.is_ready(viewer) or viewer.status in ("paused", "deleted", "draft"):
+        return RateResult("forbidden")
+    # Анкета адресата ушла на паузу, удалена или скрыта: оценка молча отбрасывается
+    if not profiles_service.is_ready(target) or target.status != "active":
+        return RateResult("unavailable")
+
+    # Оценки из теневого бана сохраняются, но никому не доставляются и матчей не создают
+    muted = viewer.status in profiles_service.HIDDEN_BY_MODERATION
+
+    inserted = await session.execute(
+        insert(Interaction)
+        .values(viewer_id=viewer_id, target_id=target_id, kind="rate", score=score, muted=muted)
+        .on_conflict_do_nothing(index_elements=["viewer_id", "target_id"])
+        .returning(Interaction.id)
+    )
+    if inserted.scalar_one_or_none() is None:
+        await session.rollback()
+        return RateResult("duplicate")
+
+    matched = False
+    if not muted:
+        threshold = settings["MATCH_THRESHOLD"]
+        if score >= threshold:
+            reverse = await session.scalar(
+                select(Interaction.score).where(
+                    Interaction.viewer_id == target_id,
+                    Interaction.target_id == viewer_id,
+                    Interaction.kind == "rate",
+                    Interaction.muted.is_(False),
+                )
+            )
+            if is_match(score, reverse, threshold):
+                low, high = sorted((viewer_id, target_id))
+                created = await session.execute(
+                    insert(Match)
+                    .values(user_a=low, user_b=high)
+                    .on_conflict_do_nothing()
+                    .returning(Match.user_a)
+                )
+                matched = created.first() is not None
+
+        if matched:
+            # Обоим уходит сообщение о взаимной симпатии, отдельное «тебя оценили» не нужно
+            session.add(Outbox(user_id=viewer_id, type="match", payload={"other_id": target_id}))
+            session.add(Outbox(user_id=target_id, type="match", payload={"other_id": viewer_id}))
+        elif is_deliverable(score, settings["NOTIFY_MIN_SCORE"], muted) and await _can_notify(
+            session, target_id, settings
+        ):
+            await _enqueue_incoming(session, viewer_id, target_id, score, settings)
+
+    await session.commit()
+    return RateResult("rated", matched=matched)
+
+
+async def skip(session: AsyncSession, viewer_id: int, target_id: int) -> bool:
+    """Пропуск без оценки. Возвращает False, если запись уже была."""
+    if viewer_id == target_id:
+        return False
+    result = await session.execute(
+        insert(Interaction)
+        .values(viewer_id=viewer_id, target_id=target_id, kind="skip", score=None)
+        .on_conflict_do_nothing(index_elements=["viewer_id", "target_id"])
+        .returning(Interaction.id)
+    )
+    created = result.scalar_one_or_none() is not None
+    await session.commit()
+    return created

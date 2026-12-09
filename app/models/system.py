@@ -45,7 +45,16 @@ class Outbox(Base):
     """Исходящие сообщения. Ставятся в той же транзакции, что и оценка (раздел 9 ТЗ)."""
 
     __tablename__ = "outbox"
-    __table_args__ = (Index("ix_outbox_status_send_after", "status", "send_after"),)
+    __table_args__ = (
+        Index("ix_outbox_status_send_after", "status", "send_after"),
+        # Один ожидающий дайджест на пользователя (миграция 0002)
+        Index(
+            "uq_outbox_pending_digest",
+            "user_id",
+            unique=True,
+            postgresql_where=text("type = 'digest' AND status = 'pending'"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)

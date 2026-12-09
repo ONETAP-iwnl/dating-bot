@@ -1,0 +1,260 @@
+"""Лента анкет, входящие оценки и матчи (разделы 4.2, 4.3, 5.4 ТЗ). Без зависимостей от aiogram.
+
+Лента для каждого зрителя — очередь id в Redis (`feed:{user_id}`), которая пополняется,
+когда в ней остаётся меньше QUEUE_MIN. Перед показом каждый кандидат перепроверяется,
+потому что за время ожидания он мог уйти на паузу, в бан или уже получить оценку.
+"""
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from redis.asyncio import Redis
+from sqlalchemy import and_, case, exists, func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from app.models import Interaction, Match, Profile, User
+from app.services.ordering import interleave
+
+QUEUE_MIN = 5
+QUEUE_FETCH = 20
+WAITING_FETCH = 6
+QUEUE_TTL = 1800
+CURRENT_TTL = 3600
+MAX_POP_ATTEMPTS = 30
+
+
+def queue_key(user_id: int) -> str:
+    return f"feed:{user_id}"
+
+
+def current_key(user_id: int) -> str:
+    return f"cur:{user_id}"
+
+
+# --- подбор кандидатов ------------------------------------------------------------------------
+
+
+def _conditions(viewer: Profile, settings: dict[str, Any]) -> list:
+    """Жёсткие фильтры ленты (раздел 5.4 ТЗ). Запрос должен содержать Profile и User."""
+    now = datetime.now(UTC)
+    skip_border = now - timedelta(days=settings["SKIP_RETURN_DAYS"])
+    active_border = now - timedelta(days=settings["INACTIVE_DAYS"])
+
+    # Алиас обязателен: в запросе «ждущих» таблица interactions уже присоединена
+    seen_by_me = aliased(Interaction)
+    seen = exists().where(
+        seen_by_me.viewer_id == viewer.user_id,
+        seen_by_me.target_id == Profile.user_id,
+        # оценённых не показываем никогда, пропущенных — пока не прошло SKIP_RETURN_DAYS
+        or_(seen_by_me.kind == "rate", seen_by_me.created_at > skip_border),
+    )
+    conditions = [
+        Profile.user_id != viewer.user_id,
+        Profile.status == "active",
+        Profile.age > 0,
+        Profile.nickname != "",
+        or_(Profile.looking_for == "any", Profile.looking_for == viewer.gender),
+        User.is_blocked_bot.is_(False),
+        User.last_active_at > active_border,
+        ~seen,
+    ]
+    if viewer.looking_for != "any":
+        conditions.append(Profile.gender == viewer.looking_for)
+    return conditions
+
+
+async def _candidates(
+    session: AsyncSession,
+    viewer: Profile,
+    settings: dict[str, Any],
+    *,
+    limit: int,
+    exclude: set[int] | None = None,
+    only_id: int | None = None,
+) -> list[int]:
+    stmt = (
+        select(Profile.user_id)
+        .join(User, User.id == Profile.user_id)
+        .where(*_conditions(viewer, settings))
+    )
+    if exclude:
+        stmt = stmt.where(Profile.user_id.notin_(list(exclude)))
+    if only_id is not None:
+        stmt = stmt.where(Profile.user_id == only_id)
+    stmt = stmt.order_by(
+        (Profile.group_norm == viewer.group_norm).desc(),  # сначала своя группа
+        Profile.views_count.asc(),  # потом те, кого меньше показывали
+        func.random(),
+    ).limit(limit)
+    return list((await session.execute(stmt)).scalars())
+
+
+async def _waiting(
+    session: AsyncSession,
+    viewer: Profile,
+    settings: dict[str, Any],
+    *,
+    limit: int,
+    exclude: set[int] | None = None,
+) -> list[int]:
+    """Те, кто уже оценил зрителя и ждёт ответа (подходящие под фильтры ленты)."""
+    stmt = (
+        select(Profile.user_id)
+        .join(User, User.id == Profile.user_id)
+        .join(
+            Interaction,
+            and_(Interaction.viewer_id == Profile.user_id, Interaction.target_id == viewer.user_id),
+        )
+        .where(
+            *_conditions(viewer, settings),
+            Interaction.kind == "rate",
+            Interaction.muted.is_(False),
+            Interaction.score >= settings["NOTIFY_MIN_SCORE"],
+        )
+    )
+    if exclude:
+        stmt = stmt.where(Profile.user_id.notin_(list(exclude)))
+    stmt = stmt.order_by(Interaction.created_at.asc()).limit(limit)
+    return list((await session.execute(stmt)).scalars())
+
+
+async def _refill(
+    session: AsyncSession, redis: Redis, viewer: Profile, settings: dict[str, Any]
+) -> None:
+    key = queue_key(viewer.user_id)
+    exclude = {int(x) for x in await redis.lrange(key, 0, -1)}
+    current = await redis.get(current_key(viewer.user_id))
+    if current is not None:
+        exclude.add(int(current))
+    waiting = await _waiting(session, viewer, settings, limit=WAITING_FETCH, exclude=exclude)
+    base = await _candidates(
+        session, viewer, settings, limit=QUEUE_FETCH, exclude=exclude | set(waiting)
+    )
+    ids = interleave(base, waiting)
+    if ids:
+        await redis.rpush(key, *ids)
+        await redis.expire(key, QUEUE_TTL)
+
+
+async def next_target(
+    session: AsyncSession, redis: Redis, viewer: Profile, settings: dict[str, Any]
+) -> int | None:
+    """Следующая анкета для показа или None, если смотреть больше нечего."""
+    key = queue_key(viewer.user_id)
+    for _ in range(MAX_POP_ATTEMPTS):
+        if await redis.llen(key) < QUEUE_MIN:
+            await _refill(session, redis, viewer, settings)
+        raw = await redis.lpop(key)
+        if raw is None:
+            return None
+        target_id = int(raw)
+        # Перепроверка: кандидат мог устареть, пока ждал в очереди
+        if await _candidates(session, viewer, settings, limit=1, only_id=target_id):
+            return target_id
+    return None
+
+
+async def bump_views(session: AsyncSession, target_id: int) -> None:
+    await session.execute(
+        update(Profile).where(Profile.user_id == target_id).values(views_count=Profile.views_count + 1)
+    )
+    await session.commit()
+
+
+# --- какую карточку сейчас можно оценить --------------------------------------------------------
+
+
+async def set_current(redis: Redis, viewer_id: int, target_id: int) -> None:
+    await redis.set(current_key(viewer_id), target_id, ex=CURRENT_TTL)
+
+
+async def may_act(session: AsyncSession, redis: Redis, viewer_id: int, target_id: int) -> bool:
+    """Оценить можно только карточку, которую бот показал этому пользователю сейчас,
+    или того, кто сам его оценил (присланное уведомление, список входящих)."""
+    current = await redis.get(current_key(viewer_id))
+    if current is not None and int(current) == target_id:
+        return True
+    has_incoming = await session.scalar(
+        select(
+            exists().where(
+                Interaction.viewer_id == target_id,
+                Interaction.target_id == viewer_id,
+                Interaction.kind == "rate",
+                Interaction.muted.is_(False),
+            )
+        )
+    )
+    return bool(has_incoming)
+
+
+# --- входящие оценки ----------------------------------------------------------------------------
+
+
+def _incoming_stmt(viewer_id: int, settings: dict[str, Any]):
+    """Оценки, поставленные зрителю, на которые он ещё не ответил."""
+    mine = aliased(Interaction)
+    answered = exists().where(mine.viewer_id == viewer_id, mine.target_id == Interaction.viewer_id)
+    return (
+        select(Interaction.viewer_id, Interaction.score)
+        .join(Profile, Profile.user_id == Interaction.viewer_id)
+        .where(
+            Interaction.target_id == viewer_id,
+            Interaction.kind == "rate",
+            Interaction.muted.is_(False),
+            Interaction.score >= settings["NOTIFY_MIN_SCORE"],
+            Profile.status == "active",
+            Profile.age > 0,
+            Profile.nickname != "",
+            ~answered,
+        )
+    )
+
+
+async def count_incoming(session: AsyncSession, viewer_id: int, settings: dict[str, Any]) -> int:
+    subquery = _incoming_stmt(viewer_id, settings).subquery()
+    return int(await session.scalar(select(func.count()).select_from(subquery)) or 0)
+
+
+async def first_incoming(
+    session: AsyncSession, viewer_id: int, settings: dict[str, Any]
+) -> int | None:
+    """Кто оценил зрителя последним и ещё не получил ответа."""
+    stmt = _incoming_stmt(viewer_id, settings).order_by(Interaction.created_at.desc()).limit(1)
+    row = (await session.execute(stmt)).first()
+    return int(row.viewer_id) if row else None
+
+
+async def incoming_score(session: AsyncSession, viewer_id: int, rater_id: int) -> int | None:
+    return await session.scalar(
+        select(Interaction.score).where(
+            Interaction.viewer_id == rater_id,
+            Interaction.target_id == viewer_id,
+            Interaction.kind == "rate",
+            Interaction.muted.is_(False),
+        )
+    )
+
+
+# --- матчи --------------------------------------------------------------------------------------
+
+
+async def list_matches(
+    session: AsyncSession, user_id: int, limit: int = 20
+) -> list[tuple[str, int, str | None]]:
+    """Матчи пользователя: (ник, возраст, юзернейм). Забаненных и стёртых не показываем."""
+    partner = case((Match.user_a == user_id, Match.user_b), else_=Match.user_a)
+    stmt = (
+        select(Profile.nickname, Profile.age, User.username)
+        .select_from(Match)
+        .join(Profile, Profile.user_id == partner)
+        .join(User, User.id == Profile.user_id)
+        .where(
+            or_(Match.user_a == user_id, Match.user_b == user_id),
+            Profile.status.in_(("active", "paused")),
+            Profile.age > 0,
+        )
+        .order_by(Match.created_at.desc())
+        .limit(limit)
+    )
+    return [(row.nickname, row.age, row.username) for row in (await session.execute(stmt)).all()]
