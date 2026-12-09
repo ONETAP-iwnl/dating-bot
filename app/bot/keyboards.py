@@ -8,6 +8,7 @@ from aiogram.types import (
 import re
 
 from app.bot import callbacks, texts
+from app.core.complaint_rules import REASON_CODES, REASON_TITLES
 from app.core.roles import Role, has_role
 
 Button = tuple[str, str]  # (текст, callback_data)
@@ -183,6 +184,17 @@ def card_kb(
             [
                 InlineKeyboardButton(
                     text=texts.BTN_SKIP_CARD, callback_data=callbacks.skip_data(target_id, mode)
+                ),
+                InlineKeyboardButton(
+                    text=texts.BTN_COMPLAINT, callback_data=callbacks.complaint_data(target_id, mode)
+                ),
+            ]
+        )
+    else:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=texts.BTN_COMPLAINT, callback_data=callbacks.complaint_data(target_id, mode)
                 )
             ]
         )
@@ -202,3 +214,87 @@ def open_kb(target_id: int, mode: str) -> InlineKeyboardMarkup:
 def matches_kb(matches: list[tuple[int, str, int]]) -> InlineKeyboardMarkup:
     """Список «Взаимные»: по кнопке на человека, (id, ник, возраст)."""
     return kb(*[[(f"{nickname}, {age}", callbacks.match_data(user_id))] for user_id, nickname, age in matches])
+
+
+def reasons_kb(target_id: int, mode: str) -> InlineKeyboardMarkup:
+    rows = [
+        [(REASON_TITLES[reason], callbacks.reason_data(target_id, code, mode))]
+        for code, reason in REASON_CODES.items()
+    ]
+    rows.append([(texts.BTN_CANCEL_SHORT, callbacks.CANCEL_COMPLAINT)])
+    return kb(*rows)
+
+
+def comment_kb() -> InlineKeyboardMarkup:
+    return kb([(texts.BTN_NO_COMMENT, "cc:skip"), (texts.BTN_CANCEL_SHORT, callbacks.CANCEL_COMPLAINT)])
+
+
+# --- модерация -----------------------------------------------------------------------------------
+
+
+def mod_menu_kb(complaints: int, reviews: int, banned: int) -> InlineKeyboardMarkup:
+    return kb(
+        [(texts.MOD_BTN_COMPLAINTS.format(count=complaints), "md:c")],
+        [(texts.MOD_BTN_REVIEWS.format(count=reviews), "md:r")],
+        [(texts.MOD_BTN_BANNED.format(count=banned), "md:b:0")],
+        [(texts.MOD_BTN_SEARCH, "md:s")],
+    )
+
+
+def back_to_menu_kb() -> InlineKeyboardMarkup:
+    return kb([(texts.MOD_BTN_BACK, "md:menu")])
+
+
+def complaint_decision_kb(target_id: int) -> InlineKeyboardMarkup:
+    return kb(
+        [
+            (texts.MOD_BTN_BAN, f"mc:ban:{target_id}"),
+            (texts.MOD_BTN_DISMISS, f"mc:ok:{target_id}"),
+        ],
+        [(texts.MOD_BTN_COMMENT, f"mc:cm:{target_id}")],
+        [(texts.MOD_BTN_BACK, "md:menu")],
+    )
+
+
+def review_kb(target_id: int) -> InlineKeyboardMarkup:
+    return kb(
+        [
+            (texts.MOD_BTN_APPROVE, f"mr:ok:{target_id}"),
+            (texts.MOD_BTN_BAN, f"mr:ban:{target_id}"),
+        ],
+        [(texts.MOD_BTN_NEXT, f"mr:nx:{target_id}")],
+        [(texts.MOD_BTN_BACK, "md:menu")],
+    )
+
+
+def banned_list_kb(
+    rows: list[tuple[int, str, int, str | None]], page: int, total_pages: int
+) -> InlineKeyboardMarkup:
+    buttons: list[list[Button]] = []
+    for user_id, nickname, age, username in rows:
+        title = f"{nickname}, {age}" if nickname else "анкета удалена"
+        if username:
+            title += f" · @{username}"
+        buttons.append([(title[:60], f"mb:open:{user_id}")])
+    nav: list[Button] = []
+    if page > 0:
+        nav.append((texts.MOD_BTN_PREV_PAGE, f"md:b:{page - 1}"))
+    if page + 1 < total_pages:
+        nav.append((texts.MOD_BTN_NEXT_PAGE, f"md:b:{page + 1}"))
+    if nav:
+        buttons.append(nav)
+    buttons.append([(texts.MOD_BTN_BACK, "md:menu")])
+    return kb(*buttons)
+
+
+def person_kb(target_id: int, status: str, needs_review: bool) -> InlineKeyboardMarkup:
+    """Кнопки под найденной или открытой из списка анкетой."""
+    rows: list[list[Button]] = []
+    if status in ("shadow_banned", "auto_hidden"):
+        rows.append([(texts.MOD_BTN_UNBAN, f"mb:un:{target_id}")])
+    else:
+        rows.append([(texts.MOD_BTN_BAN, f"mb:ban:{target_id}")])
+        if needs_review:
+            rows.append([(texts.MOD_BTN_APPROVE, f"mb:ap:{target_id}")])
+    rows.append([(texts.MOD_BTN_BACK, "md:menu")])
+    return kb(*rows)

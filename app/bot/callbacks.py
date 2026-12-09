@@ -6,6 +6,9 @@
   n — присланное уведомление: просто убираем кнопки;
   m — карточка матча: кнопок оценки нет, только листание фото.
 
+Жалоба: c:{id}:{mode} — «Жалоба» под карточкой; cr:{id}:{код причины}:{mode} — выбор причины;
+cx — отмена. Модерация (mc, mr, mb, md) описана в routers/moderator/.
+
 Кнопки в уведомлениях открывают карточку отдельным сообщением:
   ov:{id}:n — «Посмотреть, кто это» (кто-то поставил оценку);
   ov:{id}:m — «Посмотреть» (взаимная симпатия);
@@ -18,6 +21,9 @@ import re
 
 RATE_PATTERN = r"^r:\d+:(?:10|[1-9]):[fin]$"
 SKIP_PATTERN = r"^s:\d+:[fin]$"
+COMPLAINT_PATTERN = r"^c:\d+:[finm]$"
+REASON_PATTERN = r"^cr:\d+:(?:sp|fk|ab|mi|ot):[finm]$"
+CANCEL_COMPLAINT = "cx"
 NAV_PATTERN = r"^fp:\d+:\d+:[finm]$"
 OPEN_PATTERN = r"^ov:\d+:[nm]$"
 MATCH_PATTERN = r"^mt:\d+$"
@@ -26,6 +32,8 @@ INCOMING_OPEN = "inc:open"
 _RATE = re.compile(RATE_PATTERN)
 _SKIP = re.compile(SKIP_PATTERN)
 _NAV = re.compile(NAV_PATTERN)
+_COMPLAINT = re.compile(COMPLAINT_PATTERN)
+_REASON = re.compile(REASON_PATTERN)
 _OPEN = re.compile(OPEN_PATTERN)
 _MATCH = re.compile(MATCH_PATTERN)
 
@@ -83,3 +91,26 @@ def parse_match(data: str | None) -> int | None:
     if not data or not _MATCH.match(data):
         return None
     return int(data.split(":")[1])
+
+
+def complaint_data(target_id: int, mode: str) -> str:
+    return f"c:{target_id}:{mode}"
+
+
+def reason_data(target_id: int, code: str, mode: str) -> str:
+    return f"cr:{target_id}:{code}:{mode}"
+
+
+def parse_complaint(data: str | None) -> tuple[int, str] | None:
+    if not data or not _COMPLAINT.match(data):
+        return None
+    _, target, mode = data.split(":")
+    return int(target), mode
+
+
+def parse_reason(data: str | None) -> tuple[int, str, str] | None:
+    """-> (target_id, код причины, mode)."""
+    if not data or not _REASON.match(data):
+        return None
+    _, target, code, mode = data.split(":")
+    return int(target), code, mode

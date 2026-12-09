@@ -137,3 +137,60 @@ def points_word(score: int) -> str:
     if 2 <= score <= 4:
         return "балла"
     return "баллов"
+
+# Жалобы
+BTN_COMPLAINT = "⚠️ Жалоба"
+BTN_CANCEL_SHORT = "Отмена"
+BTN_NO_COMMENT = "Без комментария"
+COMPLAINT_ASK_REASON = "Что не так с этой анкетой?"
+COMPLAINT_ASK_COMMENT = "Опиши, что не так (до 300 символов), или нажми «Без комментария»."
+COMPLAINT_SENT = "Спасибо, жалоба передана модераторам."
+COMPLAINT_DUPLICATE = "Ты уже жаловался на эту анкету, модераторы её рассмотрят."
+COMPLAINT_LIMIT = "Сегодня отправлено слишком много жалоб. Попробуй завтра."
+COMPLAINT_UNAVAILABLE = "Пожаловаться на эту анкету сейчас нельзя."
+
+# Модерация
+MOD_MENU = "🛡 Модерация"
+MOD_BTN_COMPLAINTS = "⚠️ Жалобы ({count})"
+MOD_BTN_REVIEWS = "🆕 Новые и изменённые анкеты ({count})"
+MOD_BTN_BANNED = "🚫 Теневой бан ({count})"
+MOD_BTN_SEARCH = "🔎 Найти анкету"
+MOD_BTN_BAN = "🚫 В теневой бан"
+MOD_BTN_DISMISS = "✅ Ничего не делать"
+MOD_BTN_COMMENT = "💬 Комментарий"
+MOD_BTN_APPROVE = "✅ Одобрить"
+MOD_BTN_NEXT = "⏭ Дальше"
+MOD_BTN_UNBAN = "♻️ Снять бан"
+MOD_BTN_BACK = "◀ В меню"
+MOD_BTN_PREV_PAGE = "◀ Назад"
+MOD_BTN_NEXT_PAGE = "Вперёд ▶"
+MOD_EMPTY_COMPLAINTS = "Жалоб нет. Все разобрано 🎉"
+MOD_EMPTY_REVIEWS = "Анкет на проверку нет."
+MOD_EMPTY_BANNED = "В теневом бане никого нет."
+MOD_ASK_SEARCH = "Пришли @username или Telegram ID пользователя."
+MOD_NOT_FOUND = "Пользователь не найден. Он должен хотя бы раз написать боту."
+MOD_ASK_COMMENT = "Напиши внутренний комментарий к решению (его видят только модераторы и админы)."
+MOD_COMMENT_SAVED = "Комментарий сохранён. Теперь выбери решение."
+MOD_DECIDED_BAN = "🚫 Анкета отправлена в теневой бан."
+MOD_DECIDED_DISMISS = "✅ Жалобы закрыты, анкета остаётся."
+MOD_ALREADY = "Это уже решено."
+MOD_BANNED_OK = "🚫 Анкета в теневом бане."
+MOD_UNBANNED_OK = "♻️ Бан снят, анкета вернулась в ленту."
+MOD_APPROVED_OK = "✅ Анкета одобрена."
+MOD_NO_PROFILE = "У пользователя нет анкеты."
+MOD_BANNED_LIST_HEADER = "🚫 Теневой бан: {count}"
+
+STATUS_TITLES = {
+    "active": "активна",
+    "paused": "на паузе",
+    "shadow_banned": "в теневом бане",
+    "auto_hidden": "скрыта автоматически из-за жалоб",
+    "deleted": "удалена владельцем",
+    "draft": "не заполнена",
+}
+ACTION_TITLES = {
+    "shadow_ban": "теневой бан",
+    "shadow_unban": "снятие бана",
+    "dismiss_complaint": "жалобы отклонены",
+    "approve": "анкета одобрена",
+}

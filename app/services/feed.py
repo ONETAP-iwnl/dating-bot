@@ -61,6 +61,9 @@ def _conditions(viewer: Profile, settings: dict[str, Any]) -> list:
     ]
     if viewer.looking_for != "any":
         conditions.append(Profile.gender == viewer.looking_for)
+    if settings["PREMODERATION"]:
+        # Включена премодерация: в ленте только анкеты, которые модератор уже одобрил
+        conditions.append(Profile.needs_review.is_(False))
     return conditions
 
 

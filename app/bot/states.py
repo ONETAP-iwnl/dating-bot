@@ -23,3 +23,14 @@ class EditStates(StatesGroup):
     group = State()
     description = State()
     photos = State()
+
+
+class ComplaintStates(StatesGroup):
+    """Жалоба с причиной «Другое»: ждём необязательный комментарий."""
+
+    comment = State()
+
+
+class ModStates(StatesGroup):
+    comment = State()  # внутренний комментарий к решению по жалобе
+    search = State()  # поиск анкеты по @username или ID

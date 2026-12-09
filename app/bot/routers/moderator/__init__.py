@@ -8,6 +8,7 @@ router = Router(name="moderator")
 router.message.filter(RoleFilter(Role.MODERATOR))
 router.callback_query.filter(RoleFilter(Role.MODERATOR))
 
-from app.bot.routers.moderator import menu  # noqa: E402
+from app.bot.routers.moderator import menu, queues  # noqa: E402
 
 router.include_router(menu.router)
+router.include_router(queues.router)
