@@ -4,6 +4,8 @@ x-app: &app
   restart: unless-stopped
   volumes:
     - photos:/data/photos
+    # Только чтение: бот проверяет, что свежие копии создаются (оповещения админам)
+    - ./backups:/backups:ro
   depends_on:
     postgres:
       condition: service_healthy
@@ -62,6 +64,26 @@ services:
   worker:
     <<: *app
     command: ["arq", "app.worker.main.WorkerSettings"]
+
+  # Ежедневные копии: дамп базы (хранится 7 дней) и каталог фото (две последние копии).
+  # Файлы лежат в папке ./backups рядом с docker-compose.yml. Подробнее: docs/DEPLOY.md
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+    command: ["sh", "/scripts/backup-loop.sh"]
+    volumes:
+      - photos:/data/photos:ro
+      - ./backups:/backups
+      - ./scripts:/scripts:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   # Нужен только для webhook: docker compose --profile proxy up -d
   nginx:

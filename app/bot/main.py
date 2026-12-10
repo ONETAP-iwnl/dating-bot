@@ -18,6 +18,7 @@ from aiohttp import web
 from redis.asyncio import Redis
 from sqlalchemy import text
 
+from app.bot import monitor
 from app.bot.middlewares.context import ContextMiddleware
 from app.bot.middlewares.throttle import ThrottleMiddleware
 from app.bot.routers import admin, moderator
@@ -126,6 +127,9 @@ async def main() -> None:
     await web.TCPSite(runner, "0.0.0.0", config.app_port).start()
     log.info("http_started", port=config.app_port, webhook=config.use_webhook)
 
+    monitor_task = asyncio.create_task(
+        monitor.run(bot, session_factory, redis, config.photo_dir), name="monitor"
+    )
     try:
         if config.use_webhook:
             await bot.set_webhook(
@@ -147,6 +151,7 @@ async def main() -> None:
             await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         log.info("shutting_down")
+        monitor_task.cancel()
         await runner.cleanup()
         await dp.storage.close()
         await bot.session.close()

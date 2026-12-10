@@ -18,6 +18,7 @@ RUN mkdir app && touch app/__init__.py \
 COPY app ./app
 COPY migrations ./migrations
 COPY alembic.ini ./
+COPY scripts ./scripts
 
 RUN useradd --system --uid 10001 bot \
     && mkdir -p /data/photos \
