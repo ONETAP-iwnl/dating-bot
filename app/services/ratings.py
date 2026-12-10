@@ -151,3 +151,17 @@ async def skip(session: AsyncSession, viewer_id: int, target_id: int) -> bool:
     created = result.scalar_one_or_none() is not None
     await session.commit()
     return created
+
+
+async def received_stats(session: AsyncSession, user_id: int) -> tuple[int, float | None]:
+    """Сколько раз оценили анкету и средний балл. Оценки из теневого бана не считаются."""
+    row = (
+        await session.execute(
+            select(func.count(), func.avg(Interaction.score)).where(
+                Interaction.target_id == user_id,
+                Interaction.kind == "rate",
+                Interaction.muted.is_(False),
+            )
+        )
+    ).one()
+    return int(row[0]), (float(row[1]) if row[1] is not None else None)

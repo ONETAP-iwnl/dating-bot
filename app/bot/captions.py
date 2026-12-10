@@ -16,9 +16,9 @@ def card_caption(
     поэтому при превышении лимита Telegram описание аккуратно укорачивается."""
 
     def build(desc: str | None) -> str:
-        lines = [f"<b>{esc(nickname)}</b>, {age}", f"🎓 {esc(group)}"]
+        lines = [f"✨ <b>{esc(nickname)}</b>, {age}", f"🎓 <i>{esc(group)}</i>"]
         if desc:
-            lines += ["", esc(desc)]
+            lines += ["", f"💭 <i>{esc(desc)}</i>"]
         if footer:
             lines += ["", footer]
         return "\n".join(lines)

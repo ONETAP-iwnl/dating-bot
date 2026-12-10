@@ -56,8 +56,8 @@ GENDER_LABELS = {"male": "Парень", "female": "Девушка"}
 LOOKING_LABELS = {"male": "Парней", "female": "Девушек", "any": "Всех"}
 
 # Моя анкета
-STATUS_ACTIVE = "🟢 Анкета активна"
-STATUS_PAUSED = "⏸ Анкета на паузе, тебя не показывают"
+STATUS_ACTIVE = "🟢 <i>Анкета активна</i>"
+STATUS_PAUSED = "⏸ <i>Анкета на паузе, тебя не показывают</i>"
 PROFILE_BTN_EDIT = {
     "nickname": "✏️ Ник",
     "age": "🎂 Возраст",
@@ -113,8 +113,8 @@ INCOMING_EMPTY = "Пока нет новых оценок."
 INCOMING_HEADER = "Новых оценок: {count}"
 RATED = "Оценка {score} отправлена"
 UNAVAILABLE = "Эта анкета уже недоступна."
-SCORE_FOOTER = "💌 Тебя оценили на {score} из 10"
-MATCH_FOOTER = "💞 Взаимная симпатия!"
+SCORE_FOOTER = "⭐ <b>Тебя оценили на {score} из 10</b>"
+MATCH_FOOTER = "💞 <b>Взаимная симпатия!</b>"
 MATCH_NO_USERNAME = "У человека нет юзернейма в Telegram, написать ему не получится."
 BTN_WRITE = "✉️ Написать @{username}"
 BTN_SKIP_CARD = "⏭ Пропустить"
@@ -127,7 +127,7 @@ MATCH_NOTICE = "💞 У вас взаимная симпатия! Посмотр
 BTN_SEE_WHO = "👀 Посмотреть, кто это"
 BTN_SEE_MATCH = "👀 Посмотреть"
 MATCHES_HINT = "Нажми на имя, чтобы открыть анкету."
-MY_SCORE_FOOTER = "Ты поставил(а): {score} из 10"
+MY_SCORE_FOOTER = "💌 <i>Ты поставил(а): {score} из 10</i>"
 
 
 def points_word(score: int) -> str:
@@ -219,3 +219,14 @@ ADMIN_SETTING_PROMPT = "Пришли новое значение (целое ч�
 ADMIN_SETTING_BAD = "Не подошло: {error}. Попробуй ещё раз или нажми «В панель»."
 FLAGGED_REPORTER = "⚠️ Жалобы этого пользователя чаще всего отклоняют."
 ROLE_TITLES = {"user": "пользователь", "moderator": "модератор", "admin": "админ"}
+
+# Статистика своей анкеты
+MY_RATINGS_NONE = "📊 <i>Оценок пока нет</i>"
+MY_RATINGS = "📊 Тебя оценили: <b>{count}</b> {times} · средний балл <b>{average}</b>"
+
+
+def times_word(count: int) -> str:
+    """Склонение: 1 раз, 2–4 раза, 5–20 раз, 21 раз, 22 раза."""
+    if 11 <= count % 100 <= 14:
+        return "раз"
+    return "раза" if 2 <= count % 10 <= 4 else "раз"

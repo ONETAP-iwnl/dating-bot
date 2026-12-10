@@ -9,6 +9,7 @@ from app.bot import cards, keyboards, texts
 from app.bot.captions import card_caption
 from app.services import photos as photos_service
 from app.services import profiles as profiles_service
+from app.services import ratings as ratings_service
 from app.storage.base import PhotoStorage
 
 
@@ -33,7 +34,15 @@ async def show_my_profile(
 
     photos = await photos_service.list_photos(session, user_id)
     paused = await profiles_service.effective_status(profile, redis) == "paused"
-    footer = texts.STATUS_PAUSED if paused else texts.STATUS_ACTIVE
+    status = texts.STATUS_PAUSED if paused else texts.STATUS_ACTIVE
+    count, average = await ratings_service.received_stats(session, user_id)
+    if count and average is not None:
+        rated = texts.MY_RATINGS.format(
+            count=count, times=texts.times_word(count), average=f"{average:.1f}"
+        )
+    else:
+        rated = texts.MY_RATINGS_NONE
+    footer = f"{rated}\n{status}"
     caption = card_caption(profile.nickname, profile.age, profile.group_name, profile.description, footer)
 
     if not photos:
