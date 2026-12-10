@@ -193,4 +193,29 @@ ACTION_TITLES = {
     "shadow_unban": "снятие бана",
     "dismiss_complaint": "жалобы отклонены",
     "approve": "анкета одобрена",
+    "add_moderator": "назначен модератором",
+    "remove_moderator": "роль модератора снята",
 }
+
+# Админ-панель
+ADMIN_MENU = "⚙️ Админ-панель"
+ADMIN_BTN_STATS = "📊 Статистика"
+ADMIN_BTN_MODS = "👥 Модераторы"
+ADMIN_BTN_SETTINGS = "🛠 Настройки"
+ADMIN_BTN_SEARCH = "🔎 Поиск анкеты"
+ADMIN_BTN_BACK = "◀ В панель"
+ADMIN_BTN_ADD_MOD = "➕ Добавить модератора"
+ADMIN_BTN_REFRESH = "🔄 Обновить"
+ADMIN_ASK_MOD = "Пришли @username или Telegram ID. Человек должен хотя бы раз запустить бота."
+ADMIN_MOD_ADDED = "✅ {name} теперь модератор."
+ADMIN_MOD_REMOVED = "✅ {name} больше не модератор."
+ADMIN_MODS_EMPTY = "Модераторов пока нет."
+ADMIN_MODS_HEADER = "👥 Модераторы: {count}\nНажми на имя, чтобы снять роль."
+MOD_GRANTED = "Тебе выдали роль модератора. Меню модерации: /mod или кнопка «🛡 Модерация»."
+MOD_REVOKED = "Роль модератора снята."
+ADMIN_SETTINGS_HEADER = "🛠 Настройки. Нажми номер, чтобы изменить."
+ADMIN_SETTING_SAVED = "✅ Сохранено: {title} = {value}"
+ADMIN_SETTING_PROMPT = "Пришли новое значение (целое число от {min} до {max})."
+ADMIN_SETTING_BAD = "Не подошло: {error}. Попробуй ещё раз или нажми «В панель»."
+FLAGGED_REPORTER = "⚠️ Жалобы этого пользователя чаще всего отклоняют."
+ROLE_TITLES = {"user": "пользователь", "moderator": "модератор", "admin": "админ"}

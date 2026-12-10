@@ -51,6 +51,8 @@ def build_dispatcher(config: Config, redis: Redis, session_factory, settings: Se
     # Эти объекты хендлеры получают по имени параметра (redis, photo_storage)
     dp["redis"] = redis
     dp["photo_storage"] = LocalDisk(config.photo_dir)
+    dp["photo_dir"] = config.photo_dir
+    dp["settings_service"] = settings
 
     # Порядок: throttle -> context -> хендлеры (раздел 10.3 ТЗ)
     throttle = ThrottleMiddleware(redis)

@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from redis.asyncio import Redis
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.core.roles import Role
 from app.models import Complaint, ModerationAction, Profile, User
@@ -18,6 +19,9 @@ from app.services import profiles as profiles_service
 CLAIM_MINUTES = 15
 CLAIM_ATTEMPTS = 5
 PAGE_SIZE = 8
+# Жалобщик, у которого 10 и больше решённых жалоб и 80% из них отклонены (раздел 6.5 ТЗ)
+FLAG_MIN_COMPLAINTS = 10
+FLAG_DISMISSED_PERCENT = 80
 REVIEW_STATUSES = ("active", "paused")
 
 
@@ -34,6 +38,25 @@ def _available(moderator_id: int, now: datetime):
             or_(Complaint.assigned_until < now, Complaint.assigned_to == moderator_id),
         ),
     )
+
+
+def _flagged_reporters():
+    """Жалобщики с низким приоритетом: много отклонённых жалоб. Автоматических санкций нет."""
+    decided = aliased(Complaint)
+    return (
+        select(decided.reporter_id)
+        .where(decided.status.in_(("resolved_banned", "dismissed")))
+        .group_by(decided.reporter_id)
+        .having(
+            func.count() >= FLAG_MIN_COMPLAINTS,
+            func.count().filter(decided.status == "dismissed") * 100
+            >= func.count() * FLAG_DISMISSED_PERCENT,
+        )
+    )
+
+
+async def is_flagged_reporter(session: AsyncSession, user_id: int) -> bool:
+    return user_id in set((await session.scalars(_flagged_reporters())).all())
 
 
 async def log_action(
@@ -85,6 +108,8 @@ async def open_next_complaint(session: AsyncSession, moderator_id: int) -> int |
             .order_by(
                 func.bool_or(Profile.status == "auto_hidden").desc(),
                 func.bool_or(Complaint.reason == "minor").desc(),
+                # Жалобы «серийных» жалобщиков весят меньше: считаем только остальные
+                func.count().filter(Complaint.reporter_id.not_in(_flagged_reporters())).desc(),
                 func.count().desc(),
                 func.min(Complaint.created_at),
             )
@@ -336,3 +361,17 @@ async def find_user(session: AsyncSession, query: str) -> int | None:
             select(User.id).where(func.lower(User.username) == value.lower())
         )
     return int(found) if found is not None else None
+
+
+async def person_info(session: AsyncSession, target_id: int) -> tuple[str, list[tuple[datetime, str, str | None]], bool]:
+    """Роль, последние пять действий модерации и флажок «серийный жалобщик» (раздел 7.4 ТЗ)."""
+    role = await session.scalar(select(User.role).where(User.id == target_id)) or Role.USER.value
+    history = (
+        await session.execute(
+            select(ModerationAction.created_at, ModerationAction.action, ModerationAction.comment)
+            .where(ModerationAction.target_id == target_id)
+            .order_by(ModerationAction.created_at.desc())
+            .limit(5)
+        )
+    ).all()
+    return role, [(t, a, c) for t, a, c in history], await is_flagged_reporter(session, target_id)

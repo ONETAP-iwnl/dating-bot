@@ -3,8 +3,10 @@
 Сейчас — каркас. Задачи появятся по этапам (раздел 13 ТЗ):
 - этап 1: уборка файлов удалённых фото (готово);
 - этап 2: отправка уведомлений из outbox, дайджесты входящих оценок (готово);
-- этап 4: ночной срез статистики в daily_stats.
+- этап 4: ночной срез статистики в daily_stats (готово).
 """
+
+from datetime import UTC, datetime, timedelta
 
 from aiogram import Bot
 from aiogram.client.default import DefaultBotProperties
@@ -17,6 +19,7 @@ from app.core.config import get_config
 from app.core.db import make_engine, make_session_factory
 from app.core.logging import get_logger, setup_logging
 from app.services import photos as photos_service
+from app.services import stats as stats_service
 from app.services.settings import SettingsService
 from app.storage.local import LocalDisk
 from app.worker.delivery import cleanup_outbox, process_outbox
@@ -34,6 +37,15 @@ async def cleanup_photos(ctx) -> int:
     removed = await photos_service.purge_deleted(ctx["session_factory"], ctx["storage"])
     log.info("photos_purged", removed=removed)
     return removed
+
+
+async def snapshot_stats(ctx) -> dict:
+    """Ночью записывает показатели за вчерашние сутки (UTC) в daily_stats."""
+    yesterday = datetime.now(UTC).date() - timedelta(days=1)
+    async with ctx["session_factory"]() as session:
+        metrics = await stats_service.snapshot_day(session, yesterday)
+    log.info("stats_snapshot", day=str(yesterday), **metrics)
+    return metrics
 
 
 async def startup(ctx) -> None:
@@ -58,11 +70,12 @@ async def shutdown(ctx) -> None:
 
 
 class WorkerSettings:
-    functions = [ping, cleanup_photos, process_outbox, cleanup_outbox]
+    functions = [ping, cleanup_photos, process_outbox, cleanup_outbox, snapshot_stats]
     cron_jobs = [
         cron(process_outbox, second=set(range(60)), run_at_startup=True, timeout=55),
         cron(cleanup_photos, hour=4, minute=0),  # 04:00 UTC
         cron(cleanup_outbox, hour=4, minute=10),
+        cron(snapshot_stats, hour=0, minute=10),  # 00:10 UTC, срез за вчера
     ]
     on_startup = startup
     on_shutdown = shutdown

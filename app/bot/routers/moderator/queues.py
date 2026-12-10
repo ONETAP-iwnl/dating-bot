@@ -231,9 +231,10 @@ async def show_person(
         await bot.send_message(moderator_id, texts.MOD_NO_PROFILE, reply_markup=keyboards.back_to_menu_kb())
         return
     await mod_view.send_profile(bot, session, storage, moderator_id, target_id)
+    role, history, flagged = await moderation_service.person_info(session, target_id)
     await bot.send_message(
         moderator_id,
-        "Что сделать с анкетой?",
+        mod_view.person_text(role, history, flagged),
         reply_markup=keyboards.person_kb(target_id, profile.status, profile.needs_review),
     )
 

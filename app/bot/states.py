@@ -34,3 +34,8 @@ class ComplaintStates(StatesGroup):
 class ModStates(StatesGroup):
     comment = State()  # внутренний комментарий к решению по жалобе
     search = State()  # поиск анкеты по @username или ID
+
+
+class AdminStates(StatesGroup):
+    moderator = State()  # ввод @username или ID нового модератора
+    setting = State()  # ввод нового значения настройки

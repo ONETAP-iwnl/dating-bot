@@ -67,3 +67,23 @@ def complaint_text(summary: ComplaintSummary) -> str:
             tail = f" — {esc(comment)}" if comment else ""
             lines.append(f"• {_day(moment)}: {title}{tail}")
     return "\n".join(lines)
+
+
+def person_text(
+    role: str, history: list[tuple[datetime, str, str | None]], flagged: bool
+) -> str:
+    """Под найденной анкетой: роль, история модерации и флажок «серийный жалобщик»."""
+    lines = [f"Роль: {texts.ROLE_TITLES.get(role, role)}"]
+    if flagged:
+        lines.append(texts.FLAGGED_REPORTER)
+    if history:
+        lines.append("<b>История модерации</b>")
+        for moment, action, comment in history:
+            title = texts.ACTION_TITLES.get(action, action)
+            tail = f" — {esc(comment)}" if comment else ""
+            lines.append(f"• {_day(moment)}: {title}{tail}")
+    else:
+        lines.append("Истории модерации нет.")
+    lines.append("")
+    lines.append("Что сделать с анкетой?")
+    return "\n".join(lines)

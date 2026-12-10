@@ -298,3 +298,49 @@ def person_kb(target_id: int, status: str, needs_review: bool) -> InlineKeyboard
             rows.append([(texts.MOD_BTN_APPROVE, f"mb:ap:{target_id}")])
     rows.append([(texts.MOD_BTN_BACK, "md:menu")])
     return kb(*rows)
+
+
+# --- админ-панель --------------------------------------------------------------------------------
+
+
+def admin_menu_kb() -> InlineKeyboardMarkup:
+    return kb(
+        [(texts.ADMIN_BTN_STATS, "ad:st:d")],
+        [(texts.ADMIN_BTN_MODS, "ad:mods")],
+        [(texts.ADMIN_BTN_SETTINGS, "ad:set")],
+        [(texts.ADMIN_BTN_SEARCH, "md:s")],
+    )
+
+
+def stats_kb(period: str) -> InlineKeyboardMarkup:
+    titles = (("d", "Сутки"), ("w", "7 дней"), ("m", "30 дней"), ("a", "Всё время"))
+    row = [((f"• {title}" if code == period else title), f"ad:st:{code}") for code, title in titles]
+    return kb(row, [(texts.ADMIN_BTN_REFRESH, f"ad:sr:{period}")], [(texts.ADMIN_BTN_BACK, "ad:menu")])
+
+
+def moderators_kb(moderators: list[tuple[int, str | None, int]]) -> InlineKeyboardMarkup:
+    rows: list[list[Button]] = []
+    for user_id, username, decisions in moderators:
+        name = f"@{username}" if username else str(user_id)
+        rows.append([(f"{name} · решений: {decisions}"[:60], f"ad:mr:{user_id}")])
+    rows.append([(texts.ADMIN_BTN_ADD_MOD, "ad:ma")])
+    rows.append([(texts.ADMIN_BTN_BACK, "ad:menu")])
+    return kb(*rows)
+
+
+def settings_kb(count: int) -> InlineKeyboardMarkup:
+    numbers = [(str(i + 1), f"ad:sk:{i}") for i in range(count)]
+    rows = [numbers[i : i + 5] for i in range(0, len(numbers), 5)]
+    rows.append([(texts.ADMIN_BTN_BACK, "ad:menu")])
+    return kb(*rows)
+
+
+def setting_bool_kb(index: int) -> InlineKeyboardMarkup:
+    return kb(
+        [("Включить", f"ad:sb:{index}:1"), ("Выключить", f"ad:sb:{index}:0")],
+        [(texts.ADMIN_BTN_BACK, "ad:set")],
+    )
+
+
+def setting_int_kb() -> InlineKeyboardMarkup:
+    return kb([(texts.ADMIN_BTN_BACK, "ad:set")])
