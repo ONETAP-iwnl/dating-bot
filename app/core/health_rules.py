@@ -43,7 +43,7 @@ def evaluate(
             Alert(
                 "failed",
                 f"⚠️ За последний час не доставлено {failed_last_hour} уведомлений "
-                f"(порог {FAILED_HOUR_LIMIT}). Смотрите логи воркера.",
+                f"(порог {FAILED_HOUR_LIMIT}). Причины: docs/DEPLOY.md, раздел 10.",
             )
         )
     if backup_age_hours is not None and backup_age_hours > BACKUP_MAX_AGE_HOURS:

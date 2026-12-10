@@ -6,6 +6,7 @@
 - этап 4: ночной срез статистики в daily_stats (готово).
 """
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 from aiogram import Bot
@@ -51,6 +52,8 @@ async def snapshot_stats(ctx) -> dict:
 async def startup(ctx) -> None:
     config = get_config()
     setup_logging(config.log_level)
+    # arq пишет две строки на каждый запуск cron-задачи, а outbox разбирается каждую секунду
+    logging.getLogger("arq.worker").setLevel(logging.WARNING)
     engine = make_engine(config.database_url)
     ctx["engine"] = engine
     ctx["session_factory"] = make_session_factory(engine)
