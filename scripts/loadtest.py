@@ -5,10 +5,13 @@
 числе одновременных запросов. Цель из ТЗ: 10 000 пользователей, до 500 активных одновременно,
 95-й перцентиль обработки на стороне бота не больше 300 мс.
 
-Запуск (в контейнере бота, из папки /srv):
+Запуск (в контейнере бота, из папки /srv). Сначала остановите воркер, иначе он начнёт слать
+уведомления несуществующим пользователям (Telegram ответит «chat not found»), и админы получат
+оповещение о неудачных доставках:
+    docker compose stop worker
     docker compose exec bot python scripts/loadtest.py --users 10000 --calls 500 --concurrency 20
-Удалить тестовые данные:
     docker compose exec bot python scripts/loadtest.py --cleanup
+    docker compose start worker
 
 Не запускайте на боевой базе в рабочее время: скрипт создаёт десятки тысяч строк и нагружает базу.
 """
@@ -147,6 +150,7 @@ async def run(users: int, calls: int, concurrency: int) -> bool:
     semaphore = asyncio.Semaphore(concurrency)
 
     try:
+        print("Напоминание: воркер должен быть остановлен (docker compose stop worker).")
         await seed(session_factory, users)
 
         async def one_feed() -> None:
@@ -169,6 +173,10 @@ async def run(users: int, calls: int, concurrency: int) -> bool:
             results.append(report(title, list(samples), time.perf_counter() - started))
         return all(results)
     finally:
+        # Уведомления, которые породили тестовые оценки, отправлять некому: убираем их из очереди
+        async with session_factory() as session:
+            await session.execute(delete(Outbox).where(Outbox.user_id >= BASE))
+            await session.commit()
         await redis.aclose()
         await engine.dispose()
 

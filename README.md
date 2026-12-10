@@ -130,8 +130,9 @@ docker compose exec postgres psql -U dating -d dating -c "UPDATE users SET role=
 
    Через 5–7 минут админам придёт «Очередь уведомлений не разбирается». Верните воркер:
    `docker compose start worker`.
-5. Нагрузка: `docker compose exec bot python scripts/loadtest.py --users 2000 --calls 200`, затем
-   `--cleanup`. На 10 000 пользователей см. docs/DEPLOY.md, раздел 8.
+5. Нагрузка: `docker compose stop worker`, затем
+   `docker compose exec bot python scripts/loadtest.py --users 2000 --calls 200`, затем `--cleanup` и
+   `docker compose start worker`. На 10 000 пользователей см. docs/DEPLOY.md, раздел 8.
 6. В `docs/DEPLOY.md` один раз проверьте восстановление базы и фото на тестовой машине.
 
 ## Быстрый старт (разработка, long polling)
