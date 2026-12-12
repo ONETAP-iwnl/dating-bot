@@ -46,6 +46,7 @@ async def finalize_registration(
     age: int,
     group: str,
     description: str | None,
+    needs_review: bool = True,
 ) -> Profile:
     """Создаёт анкету или перезаписывает стёртую. Статус бана при этом сохраняется,
     чтобы удаление анкеты и повторная регистрация не снимали теневой бан."""
@@ -57,7 +58,7 @@ async def finalize_registration(
         "group_name": group,
         "group_norm": normalize_group(group),
         "description": description,
-        "needs_review": True,
+        "needs_review": needs_review,
         "views_count": 0,
     }
     keep_moderation_status = case(

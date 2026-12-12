@@ -22,6 +22,8 @@ class Config(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     photo_dir: str = "/data/photos"
+    openai_api_key: str = ""
+    photo_moderation_enabled: bool = True
     log_level: str = "INFO"
 
     @field_validator("admin_ids", mode="before")

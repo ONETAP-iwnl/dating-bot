@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.roles import Role
-from app.models import Complaint, ModerationAction, Profile, User
+from app.models import Complaint, ModerationAction, Profile, ProfileLog, User
 from app.services import profiles as profiles_service
 
 CLAIM_MINUTES = 15
@@ -259,6 +259,7 @@ async def ban(session: AsyncSession, actor_id: int, target_id: int, comment: str
         return False
     await _set_ban(session, target_id)
     await log_action(session, actor_id, "shadow_ban", target_id, comment)
+    session.add(ProfileLog(user_id=target_id, event="profile_moderation", result="rejected", details=comment or "Отклонена модератором"))
     await session.commit()
     return True
 
@@ -316,6 +317,7 @@ async def approve(session: AsyncSession, actor_id: int, target_id: int) -> bool:
         await session.rollback()
         return False
     await log_action(session, actor_id, "approve", target_id)
+    session.add(ProfileLog(user_id=target_id, event="profile_moderation", result="approved", details="Одобрена модератором"))
     await session.commit()
     return True
 

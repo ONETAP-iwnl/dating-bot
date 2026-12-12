@@ -53,6 +53,8 @@ def build_dispatcher(config: Config, redis: Redis, session_factory, settings: Se
     dp["redis"] = redis
     dp["photo_storage"] = LocalDisk(config.photo_dir)
     dp["photo_dir"] = config.photo_dir
+    dp["openai_api_key"] = config.openai_api_key
+    dp["photo_moderation_enabled"] = config.photo_moderation_enabled
     dp["settings_service"] = settings
 
     # Порядок: throttle -> context -> хендлеры (раздел 10.3 ТЗ)

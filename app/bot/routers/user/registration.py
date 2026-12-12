@@ -232,8 +232,13 @@ async def on_photo(
     redis: Redis,
     photo_storage: PhotoStorage,
     app_settings: dict,
+    openai_api_key: str = "",
+    photo_moderation_enabled: bool = True,
 ) -> None:
-    result = await intake_photo(message, bot, session, redis, photo_storage, app_settings["MAX_PHOTOS"])
+    result = await intake_photo(
+        message, bot, session, redis, photo_storage, app_settings["MAX_PHOTOS"],
+        openai_api_key, photo_moderation_enabled,
+    )
     markup = keyboards.reg_photos_kb(True) if result.ok else None
     await message.answer(result.text, reply_markup=markup)
 
@@ -282,6 +287,7 @@ async def on_confirm(
     bot: Bot,
     session: AsyncSession,
     user_role: str,
+    redis: Redis,
 ) -> None:
     user = callback.from_user
     # Без юзернейма с человеком не связаться. Берём его из самого нажатия кнопки,
@@ -310,7 +316,16 @@ async def on_confirm(
         age=data["age"],
         group=data["group"],
         description=data.get("description"),
+        needs_review=bool(await redis.get(f"photo_manual_review:{user.id}")),
     )
+    from app.services.profile_logs import add_log
+    pending = bool(await redis.get(f"photo_manual_review:{user.id}"))
+    await add_log(
+        session, user.id, "profile_created",
+        "manual_review" if pending else "auto_approved",
+        "Создана новая анкета; " + ("отправлена на ручную модерацию" if pending else "автомодерация фото пройдена"),
+    )
+    await redis.delete(f"photo_manual_review:{user.id}")
     await state.clear()
     await callback.answer()
     await clear_markup(callback)

@@ -20,6 +20,8 @@ from app.bot import texts
 from app.core.logging import get_logger
 from app.services import photos as photos_service
 from app.services import profiles as profiles_service
+from app.services.photo_moderation import moderate_photo
+from app.services.profile_logs import add_log
 from app.services.imaging import ImageError, process_image
 from app.storage.base import PhotoStorage
 
@@ -77,6 +79,9 @@ async def intake_photo(
         except ImageError as error:
             return _fail(str(error))
 
+    moderation = await moderate_photo(
+        processed.main, openai_api_key, enabled=photo_moderation_enabled
+    )
     try:
         # Блокировка на пользователя: фото из альбома обрабатываются параллельно,
         # а счётчик и позиции должны считаться по очереди
@@ -84,6 +89,7 @@ async def intake_photo(
             # «Заменить все»: старые фото стираются, когда пришло первое новое
             if await redis.getdel(replace_flag_key(user_id)):
                 await photos_service.clear_photos(session, user_id)
+                await redis.delete(f"photo_manual_review:{user_id}")
             await photos_service.add_photo(
                 session,
                 storage,
@@ -99,6 +105,23 @@ async def intake_photo(
     except LockError:
         return _fail(texts.PHOTO_BUSY)
 
-    # Правка фото уходит на проверку модератору. При регистрации анкеты ещё нет, и это ни на что не влияет
-    await profiles_service.mark_for_review(session, user_id)
-    return IntakeResult(ok=True, text=texts.PHOTO_ADDED.format(count=count, max=max_photos), count=count)
+    if moderation.manual_review:
+        await redis.set(f"photo_manual_review:{user_id}", "1")
+    try:
+        await add_log(
+            session, user_id, "photo_upload",
+            "manual_review" if moderation.manual_review else "auto_approved",
+            moderation.reason,
+        )
+    except Exception:
+        log.exception("photo_moderation_log_failed", user_id=user_id)
+
+    # Для готовой анкеты помечаем ручную проверку только при срабатывании автомодерации.
+    profile = await profiles_service.get_profile(session, user_id)
+    if profile is not None and moderation.manual_review:
+        await profiles_service.mark_for_review(session, user_id)
+    return IntakeResult(
+        ok=True,
+        text=texts.PHOTO_ADDED.format(count=count, max=max_photos),
+        count=count,
+    )

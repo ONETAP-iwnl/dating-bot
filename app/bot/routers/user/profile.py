@@ -21,6 +21,7 @@ from app.bot.states import EditStates
 from app.bot.views import show_my_profile
 from app.services import photos as photos_service
 from app.services import profiles as profiles_service
+from app.services.profile_logs import add_log
 from app.services.validation import (
     ValidationError,
     validate_age,
@@ -135,6 +136,7 @@ async def on_edit_text(
         await message.answer(texts.EDIT_LIMIT)
         return
     await profiles_service.update_profile(session, user_id, **{column: value, "needs_review": True})
+    await add_log(session, user_id, "profile_updated", "manual_review", f"Изменено поле: {field}")
     await state.clear()
     await message.answer(texts.SAVED)
     await show_my_profile(bot, user_id, user_id, session, redis, photo_storage)
@@ -158,6 +160,7 @@ async def on_clear_description(
     await callback.answer()
     await clear_markup(callback)
     await profiles_service.update_profile(session, user_id, description=None, needs_review=True)
+    await add_log(session, user_id, "profile_updated", "manual_review", "Удалено описание")
     await state.clear()
     await bot.send_message(user_id, texts.SAVED)
     await show_my_profile(bot, user_id, user_id, session, redis, photo_storage)
@@ -190,6 +193,7 @@ async def on_set_gender(
     except profiles_service.ProfileError as error:
         await callback.answer(str(error), show_alert=True)
         return
+    await add_log(session, user_id, "profile_updated", "manual_review", "Изменён пол")
     await callback.answer()
     await clear_markup(callback)
     await bot.send_message(user_id, texts.SAVED)
@@ -215,7 +219,8 @@ async def on_set_looking(
         await callback.answer(texts.STALE_BUTTON)
         return
     user_id = callback.from_user.id
-    await profiles_service.update_profile(session, user_id, looking_for=value)
+    await profiles_service.update_profile(session, user_id, looking_for=value, needs_review=True)
+    await add_log(session, user_id, "profile_updated", "manual_review", "Изменено поле: кого показывать")
     await callback.answer()
     await clear_markup(callback)
     await bot.send_message(user_id, texts.SAVED)
@@ -258,8 +263,13 @@ async def on_edit_photo(
     redis: Redis,
     photo_storage: PhotoStorage,
     app_settings: dict,
+    openai_api_key: str = "",
+    photo_moderation_enabled: bool = True,
 ) -> None:
-    result = await intake_photo(message, bot, session, redis, photo_storage, app_settings["MAX_PHOTOS"])
+    result = await intake_photo(
+        message, bot, session, redis, photo_storage, app_settings["MAX_PHOTOS"],
+        openai_api_key, photo_moderation_enabled,
+    )
     if message.from_user is None:
         return
     await send_photo_manager(bot, message.from_user.id, session, app_settings, result.text)

@@ -305,11 +305,20 @@ def person_kb(target_id: int, status: str, needs_review: bool) -> InlineKeyboard
 
 def admin_menu_kb() -> InlineKeyboardMarkup:
     return kb(
-        [(texts.ADMIN_BTN_STATS, "ad:st:d")],
+        [(texts.ADMIN_BTN_STATS, "ad:st:d"), ("📋 Логи", "ad:logs")],
         [(texts.ADMIN_BTN_MODS, "ad:mods")],
         [(texts.ADMIN_BTN_SETTINGS, "ad:set")],
         [(texts.ADMIN_BTN_SEARCH, "md:s")],
     )
+
+
+def logs_kb(page: int, total_pages: int) -> InlineKeyboardMarkup:
+    nav: list[Button] = []
+    if page > 0:
+        nav.append(("◀ Назад", f"ad:logs:{page - 1}"))
+    if page + 1 < total_pages:
+        nav.append(("Вперёд ▶", f"ad:logs:{page + 1}"))
+    return kb([("🔄 Обновить", f"ad:logs:{page}")], nav, [(texts.ADMIN_BTN_BACK, "ad:menu")])
 
 
 def stats_kb(period: str) -> InlineKeyboardMarkup:

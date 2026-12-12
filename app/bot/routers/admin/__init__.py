@@ -7,7 +7,7 @@ router = Router(name="admin")
 router.message.filter(RoleFilter(Role.ADMIN))
 router.callback_query.filter(RoleFilter(Role.ADMIN))
 
-from app.bot.routers.admin import menu, settings, staff, stats  # noqa: E402
+from app.bot.routers.admin import logs, menu, settings, staff, stats  # noqa: E402
 
-for module in (menu, stats, staff, settings):
+for module in (menu, stats, logs, staff, settings):
     router.include_router(module.router)

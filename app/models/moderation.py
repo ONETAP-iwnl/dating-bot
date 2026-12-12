@@ -58,3 +58,17 @@ class ModerationAction(Base):
     complaint_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("complaints.id"))
     comment: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = created_at_column()
+
+
+class ProfileLog(Base):
+    """История создания/изменения анкет и результатов автомодерации."""
+
+    __tablename__ = "profile_logs"
+    __table_args__ = (Index("ix_profile_logs_created", "created_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    event: Mapped[str] = mapped_column(String(32), nullable=False)
+    result: Mapped[str] = mapped_column(String(32), nullable=False)
+    details: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = created_at_column()
