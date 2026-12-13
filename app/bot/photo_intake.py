@@ -22,6 +22,8 @@ from app.bot import texts
 from app.core.logging import get_logger
 from app.services import photos as photos_service
 from app.services import profiles as profiles_service
+from app.core.photo_check import PhotoModerationResult
+from app.services.image_scan import scan_image
 from app.services.photo_moderation import moderate_photo
 from app.services.profile_logs import add_log
 from app.services.imaging import ImageError, process_image
@@ -34,6 +36,17 @@ MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024
 DOWNLOAD_TIMEOUT = 60  # секунд на одну попытку
 DOWNLOAD_ATTEMPTS = 3
 _PROCESSING = asyncio.Semaphore(2)
+
+
+async def _with_scan(moderation: PhotoModerationResult, image: bytes) -> PhotoModerationResult:
+    """Добавляет к решению автомодерации результат поиска QR и рекламного текста на фото."""
+    async with _PROCESSING:
+        scan = await asyncio.to_thread(scan_image, image)
+    if not scan.reasons:
+        return moderation
+    reasons = [moderation.reason] if moderation.manual_review else []
+    reasons.extend(scan.reasons)
+    return PhotoModerationResult(True, moderation.categories + scan.reasons, "; ".join(reasons))
 
 
 async def _download(bot: Bot, tg_photo: PhotoSize) -> io.BytesIO | None:
@@ -75,6 +88,7 @@ async def intake_photo(
     max_photos: int,
     openai_api_key: str = "",
     photo_moderation_enabled: bool = True,
+    photo_scan_enabled: bool = True,
 ) -> IntakeResult:
     assert message.from_user is not None and message.photo
     user_id = message.from_user.id
@@ -104,6 +118,8 @@ async def intake_photo(
     moderation = await moderate_photo(
         processed.main, openai_api_key, enabled=photo_moderation_enabled
     )
+    if photo_scan_enabled:
+        moderation = await _with_scan(moderation, processed.main)
     log.info(
         "photo_moderated",
         user_id=user_id,
