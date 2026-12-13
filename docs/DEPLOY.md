@@ -26,12 +26,16 @@ cp .env.example .env
 | `BOT_TOKEN` | токен от @BotFather, без кавычек и пробелов |
 | `ADMIN_IDS` | ваш Telegram ID (несколько админов через запятую) |
 | `POSTGRES_PASSWORD` и `DATABASE_URL` | один и тот же пароль, только буквы и цифры |
-| `WEBHOOK_URL`, `WEBHOOK_SECRET` | для webhook, см. раздел 3; для polling оставьте `WEBHOOK_URL` пустым |\n| `OPENAI_API_KEY` | ключ OpenAI для автомодерации изображений; если не задан, фото безопасно отправляются на ручную проверку |\n| `PHOTO_MODERATION_ENABLED` | `true` для автомодерации (по умолчанию), `false` — все фото на ручную проверку |
+| `WEBHOOK_URL`, `WEBHOOK_SECRET` | для webhook, см. раздел 3; для polling оставьте `WEBHOOK_URL` пустым |
+| `OPENAI_API_KEY` | ключ OpenAI для автомодерации изображений; если не задан, фото безопасно отправляются на ручную проверку |
+| `PHOTO_MODERATION_ENABLED` | `true` для автомодерации (по умолчанию), `false` — все фото на ручную проверку |
 
 ```bash
 docker compose up -d --build
 docker compose ps                     # bot, worker, postgres, redis, backup: Up
-docker compose logs bot --tail 20     # ищите http_started и polling_started\n\nМиграция `0005` создаёт журнал событий анкет. После обновления запускайте `docker compose up -d --build`; миграции применяются при старте контейнера.
+docker compose logs bot --tail 20     # ищите http_started и polling_started
+
+Миграция `0005` создаёт журнал событий анкет. После обновления запускайте `docker compose up -d --build`; миграции применяются при старте контейнера.
 ```
 
 Пароль базы меняется только до первого запуска. Потом PostgreSQL помнит старый пароль, и бот не сможет

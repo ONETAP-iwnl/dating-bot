@@ -9,6 +9,8 @@
 import asyncio
 import signal
 
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import ErrorEvent
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
@@ -25,6 +27,7 @@ from app.bot.routers import admin, moderator
 from app.bot.routers.user import commands as user_commands
 from app.bot.routers.user import complaints as user_complaints
 from app.bot.routers.user import feed as user_feed
+from app.bot.routers.user import messages as user_messages
 from app.bot.routers.user import fallback as user_fallback
 from app.bot.routers.user import menu as user_menu
 from app.bot.routers.user import profile as user_profile
@@ -75,9 +78,23 @@ def build_dispatcher(config: Config, redis: Redis, session_factory, settings: Se
     dp.include_router(admin.router)
     dp.include_router(user_registration.router)
     dp.include_router(user_profile.router)
+    dp.include_router(user_messages.router)
     dp.include_router(user_complaints.router)
     dp.include_router(user_feed.router)
     dp.include_router(user_fallback.router)
+
+    @dp.errors()
+    async def on_error(event: ErrorEvent) -> bool:
+        """Устаревшие кнопки не ошибка бота: логируем тихо. Остальное пишем с трассировкой."""
+        exc = event.exception
+        if isinstance(exc, TelegramBadRequest) and (
+            "query is too old" in str(exc) or "query ID is invalid" in str(exc)
+        ):
+            log.info("stale_callback_ignored")
+            return True
+        log.error("update_failed", exc_info=exc)
+        return True
+
     return dp
 
 

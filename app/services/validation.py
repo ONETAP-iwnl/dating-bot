@@ -77,6 +77,19 @@ def validate_description(raw: str, max_len: int) -> str:
     return value
 
 
+def validate_message(raw: str, max_len: int) -> str:
+    """Сообщение, которое прикрепляют к оценке: как описание, но с понятными ошибками."""
+    value = re.sub(r"\n{3,}", "\n\n", raw.replace("\r\n", "\n")).strip()
+    if not value:
+        raise ValidationError("Сообщение не может быть пустым.")
+    if len(value) > max_len:
+        raise ValidationError(f"Сообщение слишком длинное: {len(value)} из {max_len} символов.")
+    if CONTROL_RE.search(value):
+        raise ValidationError("В сообщении есть недопустимые символы.")
+    _no_links(value, "сообщение")
+    return value
+
+
 def normalize_group(value: str) -> str:
     """Группа без регистра и лишних пробелов: по ней сравнивают группы в ленте."""
     return _one_line(value).casefold()

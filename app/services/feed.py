@@ -32,6 +32,11 @@ def current_key(user_id: int) -> str:
     return f"cur:{user_id}"
 
 
+def message_key(viewer_id: int, target_id: int) -> str:
+    """Сообщение, которое человек прикрепил к будущей оценке («💌 Написать»)."""
+    return f"pm:{viewer_id}:{target_id}"
+
+
 # --- подбор кандидатов ------------------------------------------------------------------------
 
 
@@ -52,6 +57,8 @@ def _conditions(viewer: Profile, settings: dict[str, Any]) -> list:
     conditions = [
         Profile.user_id != viewer.user_id,
         Profile.status == "active",
+        # Анкета, которую ещё не одобрили, в ленте не видна
+        Profile.approved_at.is_not(None),
         Profile.age > 0,
         Profile.nickname != "",
         or_(Profile.looking_for == "any", Profile.looking_for == viewer.gender),
@@ -205,7 +212,7 @@ def _incoming_stmt(viewer_id: int, settings: dict[str, Any]):
             Interaction.target_id == viewer_id,
             Interaction.kind == "rate",
             Interaction.muted.is_(False),
-            Interaction.score >= settings["NOTIFY_MIN_SCORE"],
+            Interaction.score >= settings["INCOMING_MIN_SCORE"],
             Profile.status == "active",
             Profile.age > 0,
             Profile.nickname != "",
@@ -226,6 +233,26 @@ async def first_incoming(
     stmt = _incoming_stmt(viewer_id, settings).order_by(Interaction.created_at.desc()).limit(1)
     row = (await session.execute(stmt)).first()
     return int(row.viewer_id) if row else None
+
+
+async def incoming_ids(
+    session: AsyncSession, viewer_id: int, settings: dict[str, Any], limit: int = 200
+) -> list[int]:
+    """Все неотвеченные входящие оценки, новые первыми. По ним листают «Мне поставили оценки»."""
+    stmt = _incoming_stmt(viewer_id, settings).order_by(Interaction.created_at.desc()).limit(limit)
+    return [int(row.viewer_id) for row in (await session.execute(stmt)).all()]
+
+
+async def incoming_message(session: AsyncSession, viewer_id: int, rater_id: int) -> str | None:
+    """Сообщение, которое rater прикрепил к своей оценке."""
+    return await session.scalar(
+        select(Interaction.message).where(
+            Interaction.viewer_id == rater_id,
+            Interaction.target_id == viewer_id,
+            Interaction.kind == "rate",
+            Interaction.muted.is_(False),
+        )
+    )
 
 
 async def incoming_score(session: AsyncSession, viewer_id: int, rater_id: int) -> int | None:

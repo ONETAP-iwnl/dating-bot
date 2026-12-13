@@ -143,10 +143,17 @@ def safe_username(username: str | None) -> str | None:
 
 
 def card_kb(
-    target_id: int, mode: str, photo_count: int, index: int, link_username: str | None = None
+    target_id: int,
+    mode: str,
+    photo_count: int,
+    index: int,
+    link_username: str | None = None,
+    attached: bool = False,
+    pager: tuple[int, int] | None = None,
 ) -> InlineKeyboardMarkup | None:
-    """Кнопки карточки: ссылка на юзернейм, листание фото, оценки 1–10, «Пропустить».
+    """Кнопки карточки: ссылка на юзернейм, листание фото, оценки 1–10, «Написать», «Жалоба».
 
+    attached — к оценке уже прикреплено сообщение; pager — (номер, всего) в списке входящих.
     Режим m (матч) показывает ссылку на юзернейм и листание фото, без оценок."""
     rows: list[list[InlineKeyboardButton]] = []
     if link_username:
@@ -183,22 +190,40 @@ def card_kb(
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=texts.BTN_SKIP_CARD, callback_data=callbacks.skip_data(target_id, mode)
-                ),
-                InlineKeyboardButton(
-                    text=texts.BTN_COMPLAINT, callback_data=callbacks.complaint_data(target_id, mode)
-                ),
-            ]
-        )
-    else:
-        rows.append(
-            [
-                InlineKeyboardButton(
-                    text=texts.BTN_COMPLAINT, callback_data=callbacks.complaint_data(target_id, mode)
+                    text=texts.BTN_ATTACH_DONE if attached else texts.BTN_ATTACH,
+                    callback_data=callbacks.write_data(target_id, mode),
                 )
             ]
         )
-    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+    if pager is not None and pager[1] > 1:
+        position, total = pager
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=texts.BTN_PREV, callback_data=callbacks.pager_data(target_id, "p")
+                ),
+                InlineKeyboardButton(text=f"{position}/{total}", callback_data="noop"),
+                InlineKeyboardButton(
+                    text=texts.BTN_NEXT, callback_data=callbacks.pager_data(target_id, "n")
+                ),
+            ]
+        )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=texts.BTN_COMPLAINT, callback_data=callbacks.complaint_data(target_id, mode)
+            )
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def write_cancel_kb() -> InlineKeyboardMarkup:
+    return kb([(texts.WRITE_CANCEL, callbacks.WRITE_CANCEL)])
+
+
+def staff_notice_kb(message_id: int) -> InlineKeyboardMarkup:
+    return kb([(texts.BTN_STAFF_READ, callbacks.staff_read_data(message_id))])
 
 
 def digest_kb() -> InlineKeyboardMarkup:
@@ -252,6 +277,7 @@ def complaint_decision_kb(target_id: int) -> InlineKeyboardMarkup:
             (texts.MOD_BTN_DISMISS, f"mc:ok:{target_id}"),
         ],
         [(texts.MOD_BTN_COMMENT, f"mc:cm:{target_id}")],
+        [(texts.MOD_BTN_WRITE, f"mw:{target_id}")],
         [(texts.MOD_BTN_BACK, "md:menu")],
     )
 
@@ -262,6 +288,7 @@ def review_kb(target_id: int) -> InlineKeyboardMarkup:
             (texts.MOD_BTN_APPROVE, f"mr:ok:{target_id}"),
             (texts.MOD_BTN_BAN, f"mr:ban:{target_id}"),
         ],
+        [(texts.MOD_BTN_WRITE, f"mw:{target_id}")],
         [(texts.MOD_BTN_NEXT, f"mr:nx:{target_id}")],
         [(texts.MOD_BTN_BACK, "md:menu")],
     )
@@ -296,6 +323,7 @@ def person_kb(target_id: int, status: str, needs_review: bool) -> InlineKeyboard
         rows.append([(texts.MOD_BTN_BAN, f"mb:ban:{target_id}")])
         if needs_review:
             rows.append([(texts.MOD_BTN_APPROVE, f"mb:ap:{target_id}")])
+    rows.append([(texts.MOD_BTN_WRITE, f"mw:{target_id}")])
     rows.append([(texts.MOD_BTN_BACK, "md:menu")])
     return kb(*rows)
 

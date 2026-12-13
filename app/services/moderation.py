@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.roles import Role
-from app.models import Complaint, ModerationAction, Profile, ProfileLog, User
+from app.models import Complaint, ModerationAction, Outbox, Profile, ProfileLog, User
 from app.services import profiles as profiles_service
 
 CLAIM_MINUTES = 15
@@ -273,9 +273,11 @@ async def unban(
         return False
     # У стёртой анкеты (после удаления владельцем) возвращать в ленту нечего
     restored = "active" if profile.age > 0 and profile.nickname else "deleted"
-    await session.execute(
-        update(Profile).where(Profile.user_id == target_id).values(status=restored)
-    )
+    values: dict = {"status": restored}
+    if profile.approved_at is None and restored == "active":
+        # Анкету забанили, пока она ждала проверки: после снятия бана она снова ждёт модератора
+        values["needs_review"] = True
+    await session.execute(update(Profile).where(Profile.user_id == target_id).values(**values))
     await log_action(session, actor_id, "shadow_unban", target_id, comment)
     await session.commit()
     await redis.delete(f"fakepause:{target_id}")
@@ -308,14 +310,20 @@ async def next_review(session: AsyncSession, after_id: int = 0) -> int | None:
 
 
 async def approve(session: AsyncSession, actor_id: int, target_id: int) -> bool:
+    """Одобряет анкету. Если это первое одобрение, человеку уходит сообщение,
+    что можно оценивать других (через outbox, в той же транзакции)."""
+    before = await profiles_service.get_profile(session, target_id)
+    first_time = before is not None and before.approved_at is None
     result = await session.execute(
         update(Profile)
         .where(Profile.user_id == target_id, Profile.needs_review.is_(True))
-        .values(needs_review=False)
+        .values(needs_review=False, approved_at=func.coalesce(Profile.approved_at, func.now()))
     )
     if not result.rowcount:
         await session.rollback()
         return False
+    if first_time:
+        session.add(Outbox(user_id=target_id, type="profile_approved", payload={}))
     await log_action(session, actor_id, "approve", target_id)
     session.add(ProfileLog(user_id=target_id, event="profile_moderation", result="approved", details="Одобрена модератором"))
     await session.commit()

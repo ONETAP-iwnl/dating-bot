@@ -33,7 +33,8 @@ DIGEST_SQL = text(
 @dataclass(frozen=True)
 class RateResult:
     # rated — оценка записана; duplicate — уже оценивал или пропускал;
-    # unavailable — анкета адресата недоступна; forbidden — оценивать сейчас нельзя
+    # unavailable — анкета адресата недоступна; forbidden — оценивать сейчас нельзя;
+    # unapproved — анкету самого оценивающего ещё не одобрили
     status: str
     matched: bool = False
 
@@ -77,7 +78,12 @@ async def _enqueue_incoming(
 
 
 async def rate(
-    session: AsyncSession, viewer_id: int, target_id: int, score: int, settings: dict[str, Any]
+    session: AsyncSession,
+    viewer_id: int,
+    target_id: int,
+    score: int,
+    settings: dict[str, Any],
+    message: str | None = None,
 ) -> RateResult:
     if viewer_id == target_id or not 1 <= score <= 10:
         return RateResult("unavailable")
@@ -86,6 +92,8 @@ async def rate(
     target = await profiles_service.get_profile(session, target_id)
     if not profiles_service.is_ready(viewer) or viewer.status in ("paused", "deleted", "draft"):
         return RateResult("forbidden")
+    if not profiles_service.is_approved(viewer):
+        return RateResult("unapproved")
     # Анкета адресата ушла на паузу, удалена или скрыта: оценка молча отбрасывается
     if not profiles_service.is_ready(target) or target.status != "active":
         return RateResult("unavailable")
@@ -95,7 +103,14 @@ async def rate(
 
     inserted = await session.execute(
         insert(Interaction)
-        .values(viewer_id=viewer_id, target_id=target_id, kind="rate", score=score, muted=muted)
+        .values(
+            viewer_id=viewer_id,
+            target_id=target_id,
+            kind="rate",
+            score=score,
+            muted=muted,
+            message=message,
+        )
         .on_conflict_do_nothing(index_elements=["viewer_id", "target_id"])
         .returning(Interaction.id)
     )

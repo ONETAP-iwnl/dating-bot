@@ -3,9 +3,14 @@
 Любой флаг или недоступность API означает ручную проверку, а не автоматическое отклонение.
 """
 import base64
+import json
 from dataclasses import dataclass
 
 import aiohttp
+
+from app.core.logging import get_logger
+
+log = get_logger("photo_moderation")
 
 CATEGORY_LABELS = {
     "sexual": "сексуальный контент",
@@ -53,6 +58,7 @@ async def moderate_photo(image: bytes, api_key: str, enabled: bool = True) -> Ph
             ) as response:
                 if response.status != 200:
                     body = (await response.text())[:300]
+                    log.warning("openai_moderation_http_error", status=response.status, body=body)
                     return PhotoModerationResult(True, (), f"Ошибка API модерации: HTTP {response.status} {body}")
                 data = await response.json()
         result = data["results"][0]
@@ -100,9 +106,12 @@ async def moderate_photo(image: bytes, api_key: str, enabled: bool = True) -> Ph
                 headers={"Authorization": f"Bearer {api_key}"},
             ) as response:
                 if response.status != 200:
-                    return PhotoModerationResult(True, (), f"Ошибка визуальной классификации: HTTP {response.status}")
+                    body = (await response.text())[:300]
+                    log.warning("openai_vision_http_error", status=response.status, body=body)
+                    return PhotoModerationResult(
+                        True, (), f"Ошибка визуальной классификации: HTTP {response.status} {body}"
+                    )
                 vision = await response.json()
-        import json
         classification = json.loads(vision["choices"][0]["message"]["content"])
         flagged_labels = []
         if classification.get("non_person_image"):
@@ -121,5 +130,6 @@ async def moderate_photo(image: bytes, api_key: str, enabled: bool = True) -> Ph
                 reason += f": {str(classification['reason'])[:180]}"
             return PhotoModerationResult(True, tuple(flagged_labels), reason)
         return PhotoModerationResult(False, (), "Фото прошло проверку контента и визуальную классификацию")
-    except (aiohttp.ClientError, TimeoutError, KeyError, IndexError, ValueError) as error:
-        return PhotoModerationResult(True, (), f"Ошибка проверки: {type(error).__name__}")
+    except Exception as error:  # любая ошибка проверки ведёт к ручной модерации, не к падению бота
+        log.warning("photo_moderation_failed", error=type(error).__name__, detail=str(error)[:200])
+        return PhotoModerationResult(True, (), f"Ошибка проверки: {type(error).__name__} {str(error)[:120]}")

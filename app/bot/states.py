@@ -31,9 +31,16 @@ class ComplaintStates(StatesGroup):
     comment = State()
 
 
+class WriteStates(StatesGroup):
+    """«💌 Написать»: ждём текст сообщения, которое уйдёт вместе с оценкой."""
+
+    text = State()
+
+
 class ModStates(StatesGroup):
     comment = State()  # внутренний комментарий к решению по жалобе
     search = State()  # поиск анкеты по @username или ID
+    write = State()  # сообщение пользователю от модератора
 
 
 class AdminStates(StatesGroup):

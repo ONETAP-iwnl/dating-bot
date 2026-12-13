@@ -21,6 +21,7 @@ from app.bot.states import RegStates
 from app.bot.views import show_draft_preview
 from app.services import photos as photos_service
 from app.services import profiles as profiles_service
+from app.services.profile_logs import add_log
 from app.services.validation import (
     ValidationError,
     validate_age,
@@ -307,6 +308,7 @@ async def on_confirm(
         await bot.send_message(user.id, texts.REG_LOST)
         return
 
+    pending = bool(await redis.get(f"photo_manual_review:{user.id}"))
     await profiles_service.finalize_registration(
         session,
         user.id,
@@ -316,10 +318,8 @@ async def on_confirm(
         age=data["age"],
         group=data["group"],
         description=data.get("description"),
-        needs_review=bool(await redis.get(f"photo_manual_review:{user.id}")),
+        needs_review=pending,
     )
-    from app.services.profile_logs import add_log
-    pending = bool(await redis.get(f"photo_manual_review:{user.id}"))
     await add_log(
         session, user.id, "profile_created",
         "manual_review" if pending else "auto_approved",
@@ -329,7 +329,12 @@ async def on_confirm(
     await state.clear()
     await callback.answer()
     await clear_markup(callback)
-    await bot.send_message(user.id, texts.REG_DONE, reply_markup=keyboards.main_menu(user_role))
+    # Автомодерация пропустила фото: анкета одобрена сразу. Иначе ждёт модератора.
+    await bot.send_message(
+        user.id,
+        texts.REG_PENDING if pending else texts.REG_DONE,
+        reply_markup=keyboards.main_menu(user_role),
+    )
 
 
 @router.callback_query(StateFilter(RegStates), F.data == "reg:back")

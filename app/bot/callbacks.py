@@ -14,6 +14,10 @@ cx — отмена. Модерация (mc, mr, mb, md) описана в route
   ov:{id}:m — «Посмотреть» (взаимная симпатия);
   mt:{id}   — анкета из списка «Взаимные».
 
+Сообщение вместе с оценкой: w:{id}:{mode} — «💌 Написать», wx — отмена.
+Листание входящих оценок: iw:{id}:{p|n} — предыдущая / следующая относительно анкеты {id}.
+Сообщение от модератора: sm:{id} — «Прочитать».
+
 Без внешних зависимостей, чтобы проверять тестами.
 """
 
@@ -28,6 +32,10 @@ NAV_PATTERN = r"^fp:\d+:\d+:[finm]$"
 OPEN_PATTERN = r"^ov:\d+:[nm]$"
 MATCH_PATTERN = r"^mt:\d+$"
 INCOMING_OPEN = "inc:open"
+WRITE_PATTERN = r"^w:\d+:[fin]$"
+WRITE_CANCEL = "wx"
+PAGER_PATTERN = r"^iw:\d+:[pn]$"
+STAFF_READ_PATTERN = r"^sm:\d+$"
 
 _RATE = re.compile(RATE_PATTERN)
 _SKIP = re.compile(SKIP_PATTERN)
@@ -36,6 +44,9 @@ _COMPLAINT = re.compile(COMPLAINT_PATTERN)
 _REASON = re.compile(REASON_PATTERN)
 _OPEN = re.compile(OPEN_PATTERN)
 _MATCH = re.compile(MATCH_PATTERN)
+_WRITE = re.compile(WRITE_PATTERN)
+_PAGER = re.compile(PAGER_PATTERN)
+_STAFF_READ = re.compile(STAFF_READ_PATTERN)
 
 
 def rate_data(target_id: int, score: int, mode: str) -> str:
@@ -114,3 +125,36 @@ def parse_reason(data: str | None) -> tuple[int, str, str] | None:
         return None
     _, target, code, mode = data.split(":")
     return int(target), code, mode
+
+
+def write_data(target_id: int, mode: str) -> str:
+    return f"w:{target_id}:{mode}"
+
+
+def parse_write(data: str | None) -> tuple[int, str] | None:
+    if not data or not _WRITE.match(data):
+        return None
+    _, target, mode = data.split(":")
+    return int(target), mode
+
+
+def pager_data(target_id: int, direction: str) -> str:
+    """direction: p — назад, n — вперёд."""
+    return f"iw:{target_id}:{direction}"
+
+
+def parse_pager(data: str | None) -> tuple[int, str] | None:
+    if not data or not _PAGER.match(data):
+        return None
+    _, target, direction = data.split(":")
+    return int(target), direction
+
+
+def staff_read_data(message_id: int) -> str:
+    return f"sm:{message_id}"
+
+
+def parse_staff_read(data: str | None) -> int | None:
+    if not data or not _STAFF_READ.match(data):
+        return None
+    return int(data.split(":")[1])

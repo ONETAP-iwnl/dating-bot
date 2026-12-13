@@ -69,6 +69,9 @@ class Profile(Base):
     status: Mapped[str] = mapped_column(String(16), server_default="draft", nullable=False)
     needs_review: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)
     views_count: Mapped[int] = mapped_column(Integer, server_default="0", nullable=False)
+    # Когда анкету одобрили (модератор или автомодерация). Пока пусто, человек не оценивает
+    # других и не виден в ленте
+    approved_at: Mapped[datetime | None] = mapped_column(TZ)
     gender_changed_at: Mapped[datetime | None] = mapped_column(TZ)
     updated_at: Mapped[datetime] = mapped_column(
         TZ, server_default=func.now(), onupdate=func.now(), nullable=False

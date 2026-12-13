@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     text,
+    Text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -43,6 +44,8 @@ class Interaction(Base):
     score: Mapped[int | None] = mapped_column(SmallInteger)
     # Оценка поставлена из теневого бана: никому не доставляется (раздел 6.4 ТЗ)
     muted: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), nullable=False)
+    # Сообщение, прикреплённое к оценке («💌 Написать»)
+    message: Mapped[str | None] = mapped_column(Text)
     delivered_at: Mapped[datetime | None] = mapped_column(TZ)
     created_at: Mapped[datetime] = created_at_column()
 

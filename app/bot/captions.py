@@ -9,6 +9,20 @@ def esc(text: str) -> str:
     return html.escape(text, quote=False)
 
 
+def clip_escaped(text: str, limit: int) -> str:
+    """Обрезает текст так, чтобы после экранирования он занимал не больше limit символов."""
+    if len(esc(text)) <= limit:
+        return esc(text)
+    low, high = 0, len(text)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if len(esc(text[:mid].rstrip())) + 1 <= limit:
+            low = mid
+        else:
+            high = mid - 1
+    return esc(text[:low].rstrip()) + "…"
+
+
 def card_caption(
     nickname: str, age: int, group: str, description: str | None, footer: str | None = None
 ) -> str:

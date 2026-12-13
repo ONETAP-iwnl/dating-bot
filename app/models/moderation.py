@@ -60,6 +60,20 @@ class ModerationAction(Base):
     created_at: Mapped[datetime] = created_at_column()
 
 
+class StaffMessage(Base):
+    """Сообщение модератора или админа пользователю. Ответить на него нельзя."""
+
+    __tablename__ = "staff_messages"
+    __table_args__ = (Index("ix_staff_messages_user", "user_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    sender_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=False)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = created_at_column()
+    read_at: Mapped[datetime | None] = mapped_column(TZ)
+
+
 class ProfileLog(Base):
     """История создания/изменения анкет и результатов автомодерации."""
 

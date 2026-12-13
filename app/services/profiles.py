@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from redis.asyncio import Redis
-from sqlalchemy import case, delete, or_, update
+from sqlalchemy import case, delete, func, or_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +36,11 @@ def is_ready(profile: Profile | None) -> bool:
     )
 
 
+def is_approved(profile: Profile | None) -> bool:
+    """Анкету одобрили (модератор или автомодерация): только тогда можно оценивать других."""
+    return is_ready(profile) and profile is not None and profile.approved_at is not None
+
+
 async def finalize_registration(
     session: AsyncSession,
     user_id: int,
@@ -59,6 +64,8 @@ async def finalize_registration(
         "group_norm": normalize_group(group),
         "description": description,
         "needs_review": needs_review,
+        # Автомодерация пропустила фото: анкета одобрена сразу. Иначе ждёт модератора.
+        "approved_at": None if needs_review else func.now(),
         "views_count": 0,
     }
     keep_moderation_status = case(

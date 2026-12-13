@@ -1,5 +1,4 @@
 """Append-only журнал событий анкет для админ-панели."""
-from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import ProfileLog, User

@@ -10,8 +10,10 @@ import io
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+import aiohttp
 from aiogram import Bot
-from aiogram.types import Message
+from aiogram.exceptions import TelegramNetworkError
+from aiogram.types import Message, PhotoSize
 from redis.asyncio import Redis
 from redis.exceptions import LockError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,7 +31,24 @@ log = get_logger("photo_intake")
 
 UPLOADS_PER_DAY = 20  # раздел 8.3 ТЗ
 MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024
+DOWNLOAD_TIMEOUT = 60  # секунд на одну попытку
+DOWNLOAD_ATTEMPTS = 3
 _PROCESSING = asyncio.Semaphore(2)
+
+
+async def _download(bot: Bot, tg_photo: PhotoSize) -> io.BytesIO | None:
+    """Скачивает фото с серверов Telegram. При тайм-ауте пробует ещё раз, а не падает."""
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        buffer = io.BytesIO()
+        try:
+            await bot.download(tg_photo, destination=buffer, timeout=DOWNLOAD_TIMEOUT)
+            return buffer
+        except (TimeoutError, TelegramNetworkError, aiohttp.ClientError) as error:
+            log.warning(
+                "photo_download_failed", attempt=attempt, error=type(error).__name__
+            )
+            await asyncio.sleep(1)
+    return None
 
 
 def replace_flag_key(user_id: int) -> str:
@@ -54,6 +73,8 @@ async def intake_photo(
     redis: Redis,
     storage: PhotoStorage,
     max_photos: int,
+    openai_api_key: str = "",
+    photo_moderation_enabled: bool = True,
 ) -> IntakeResult:
     assert message.from_user is not None and message.photo
     user_id = message.from_user.id
@@ -70,8 +91,9 @@ async def intake_photo(
     if uploads > UPLOADS_PER_DAY:
         return _fail(texts.PHOTO_DAILY_LIMIT)
 
-    buffer = io.BytesIO()
-    await bot.download(tg_photo, destination=buffer)
+    buffer = await _download(bot, tg_photo)
+    if buffer is None:
+        return _fail(texts.PHOTO_DOWNLOAD_FAILED)
 
     async with _PROCESSING:
         try:
@@ -81,6 +103,12 @@ async def intake_photo(
 
     moderation = await moderate_photo(
         processed.main, openai_api_key, enabled=photo_moderation_enabled
+    )
+    log.info(
+        "photo_moderated",
+        user_id=user_id,
+        manual_review=moderation.manual_review,
+        reason=moderation.reason,
     )
     try:
         # Блокировка на пользователя: фото из альбома обрабатываются параллельно,

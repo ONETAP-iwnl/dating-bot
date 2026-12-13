@@ -29,7 +29,8 @@ async def present(
     replace: Message | None,
 ) -> bool:
     """Показывает карточку. replace — сообщение, которое заменяем (иначе шлём новое)."""
-    view = await build_card(session, viewer_id, target_id, mode, 0, settings)
+    attached = bool(await redis.exists(feed_service.message_key(viewer_id, target_id)))
+    view = await build_card(session, viewer_id, target_id, mode, 0, settings, attached)
     if view is None:
         return False
     if mode in ("f", "i"):
@@ -96,6 +97,9 @@ async def start_feed(
     if await profiles_service.effective_status(profile, redis) == "paused":
         await bot.send_message(viewer_id, texts.FEED_PAUSED)
         return
+    if not profiles_service.is_approved(profile):
+        await bot.send_message(viewer_id, texts.PENDING_APPROVAL)
+        return
     await advance(bot, session, redis, storage, viewer_id, "f", settings)
 
 
@@ -110,6 +114,9 @@ async def start_incoming(
     profile = await profiles_service.get_profile(session, viewer_id)
     if not profiles_service.is_ready(profile):
         await bot.send_message(viewer_id, texts.NEED_PROFILE)
+        return
+    if not profiles_service.is_approved(profile):
+        await bot.send_message(viewer_id, texts.PENDING_APPROVAL)
         return
     count = await feed_service.count_incoming(session, viewer_id, settings)
     if count == 0:

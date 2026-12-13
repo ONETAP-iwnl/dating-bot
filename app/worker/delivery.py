@@ -48,6 +48,18 @@ async def _deliver(
         )
         return
 
+    if row.type == "profile_approved":
+        await bot.send_message(row.user_id, texts.PROFILE_APPROVED)
+        return
+
+    if row.type == "staff_message":
+        await bot.send_message(
+            row.user_id,
+            texts.STAFF_NOTICE,
+            reply_markup=keyboards.staff_notice_kb(int(payload["id"])),
+        )
+        return
+
     if row.type == "incoming_rating":
         other_id = int(payload["from_id"])
         score = int(payload["score"])

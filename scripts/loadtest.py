@@ -18,6 +18,7 @@
 
 import argparse
 import asyncio
+from datetime import UTC, datetime
 import random
 import statistics
 import time
@@ -78,6 +79,7 @@ async def seed(session_factory, users: int) -> None:
                         "description": "Нагрузочная проверка",
                         "status": "active",
                         "needs_review": False,
+                        "approved_at": datetime.now(UTC),  # без одобрения оценивать нельзя
                     }
                 )
             await session.execute(insert(Profile), profiles)

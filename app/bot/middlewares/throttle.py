@@ -2,6 +2,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from aiogram import BaseMiddleware
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, Message, TelegramObject
 from redis.asyncio import Redis
 
@@ -34,6 +35,9 @@ class ThrottleMiddleware(BaseMiddleware):
         allowed = await self.redis.set(f"throttle:{user.id}", 1, nx=True, px=THROTTLE_MS)
         if not allowed:
             if isinstance(event, CallbackQuery):
-                await event.answer()
+                try:
+                    await event.answer()
+                except TelegramBadRequest:
+                    pass  # «query is too old»: кнопке уже нечего показывать
             return None
         return await handler(event, data)
