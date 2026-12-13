@@ -80,16 +80,7 @@ def reg_confirm_kb(retry_username: bool = False) -> InlineKeyboardMarkup:
 
 def profile_kb(photo_count: int, index: int, paused: bool) -> InlineKeyboardMarkup:
     edit = texts.PROFILE_BTN_EDIT
-    rows: list[list[Button]] = []
-    if photo_count > 1:
-        rows.append(
-            [
-                ("◀", f"pv:{(index - 1) % photo_count}"),
-                (f"{index + 1}/{photo_count}", "noop"),
-                ("▶", f"pv:{(index + 1) % photo_count}"),
-            ]
-        )
-    rows += [
+    rows: list[list[Button]] = [
         [(edit["nickname"], "me:edit:nickname"), (edit["age"], "me:edit:age")],
         [(edit["group"], "me:edit:group"), (edit["description"], "me:edit:description")],
         [(edit["photos"], "me:edit:photos")],
@@ -142,6 +133,7 @@ def safe_username(username: str | None) -> str | None:
     return username if username and _USERNAME_RE.match(username) else None
 
 
+
 def card_kb(
     target_id: int,
     mode: str,
@@ -151,11 +143,9 @@ def card_kb(
     attached: bool = False,
     pager: tuple[int, int] | None = None,
 ) -> InlineKeyboardMarkup | None:
-    """Кнопки карточки: ссылка на юзернейм, листание фото, оценки 1–10, «Написать», «Жалоба».
-
-    attached — к оценке уже прикреплено сообщение; pager — (номер, всего) в списке входящих.
-    Режим m (матч) показывает ссылку на юзернейм и листание фото, без оценок."""
+    """Кнопки карточки: ссылка, оценки, написать, входящие и жалоба."""
     rows: list[list[InlineKeyboardButton]] = []
+
     if link_username:
         rows.append(
             [
@@ -165,24 +155,14 @@ def card_kb(
                 )
             ]
         )
-    if photo_count > 1:
-        rows.append(
-            [
-                InlineKeyboardButton(
-                    text="◀", callback_data=callbacks.nav_data(target_id, (index - 1) % photo_count, mode)
-                ),
-                InlineKeyboardButton(text=f"{index + 1}/{photo_count}", callback_data="noop"),
-                InlineKeyboardButton(
-                    text="▶", callback_data=callbacks.nav_data(target_id, (index + 1) % photo_count, mode)
-                ),
-            ]
-        )
+
     if mode != "m":
         for scores in (range(1, 6), range(6, 11)):
             rows.append(
                 [
                     InlineKeyboardButton(
-                        text=str(score), callback_data=callbacks.rate_data(target_id, score, mode)
+                        text=str(score),
+                        callback_data=callbacks.rate_data(target_id, score, mode),
                     )
                     for score in scores
                 ]
@@ -195,26 +175,32 @@ def card_kb(
                 )
             ]
         )
+
     if pager is not None and pager[1] > 1:
         position, total = pager
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=texts.BTN_PREV, callback_data=callbacks.pager_data(target_id, "p")
+                    text=texts.BTN_PREV,
+                    callback_data=callbacks.pager_data(target_id, "p"),
                 ),
                 InlineKeyboardButton(text=f"{position}/{total}", callback_data="noop"),
                 InlineKeyboardButton(
-                    text=texts.BTN_NEXT, callback_data=callbacks.pager_data(target_id, "n")
+                    text=texts.BTN_NEXT,
+                    callback_data=callbacks.pager_data(target_id, "n"),
                 ),
             ]
         )
+
     rows.append(
         [
             InlineKeyboardButton(
-                text=texts.BTN_COMPLAINT, callback_data=callbacks.complaint_data(target_id, mode)
+                text=texts.BTN_COMPLAINT,
+                callback_data=callbacks.complaint_data(target_id, mode),
             )
         ]
     )
+    
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -340,13 +326,42 @@ def admin_menu_kb() -> InlineKeyboardMarkup:
     )
 
 
-def logs_kb(page: int, total_pages: int) -> InlineKeyboardMarkup:
+
+def logs_kb(page: int, total_pages: int, log_ids: list[int] | None = None) -> InlineKeyboardMarkup:
+    buttons: list[list[Button]] = [
+        [("👤 Открыть анкету", f"ad:logopen:{log_id}")]
+        for log_id in (log_ids or [])
+    ]
+
     nav: list[Button] = []
     if page > 0:
         nav.append(("◀ Назад", f"ad:logs:{page - 1}"))
     if page + 1 < total_pages:
         nav.append(("Вперёд ▶", f"ad:logs:{page + 1}"))
-    return kb([("🔄 Обновить", f"ad:logs:{page}")], nav, [(texts.ADMIN_BTN_BACK, "ad:menu")])
+
+    buttons.extend([
+        nav,
+        [("🧹 Очистить просмотренные", f"ad:logclear:{page}")],
+        [("🔄 Обновить", f"ad:logs:{page}")],
+        [(texts.ADMIN_BTN_BACK, "ad:menu")],
+    ])
+
+    return kb(*[row for row in buttons if row])
+
+
+
+def log_profile_kb(log_id: int, user_id: int, banned: bool = False) -> InlineKeyboardMarkup:
+    rows: list[list[Button]] = []
+
+    if banned:
+        rows.append([("🚫 Пользователь в теневом бане", "ad:logs")])
+    else:
+        rows.append([("🚫 Отправить в теневой бан", f"ad:logban:{log_id}:{user_id}")])
+
+    rows.append([("📋 Вернуться к логам", "ad:logs")])
+
+    return kb(*rows)
+
 
 
 def stats_kb(period: str) -> InlineKeyboardMarkup:

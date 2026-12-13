@@ -89,6 +89,7 @@ async def edit_photo_card(
     )
 
 
+
 async def send_album(
     bot: Bot,
     chat_id: int,
@@ -96,27 +97,34 @@ async def send_album(
     session: AsyncSession,
     storage: PhotoStorage,
     caption: str,
-) -> None:
-    """Несколько фото одним альбомом, подпись у первого."""
+) -> list[Message]:
+    """Отправляет несколько фото одним альбомом и возвращает сообщения."""
 
     def build(sources: list) -> list[InputMediaPhoto]:
         return [
             InputMediaPhoto(
-                media=source, caption=caption if i == 0 else None, parse_mode="HTML"
+                media=source,
+                caption=caption if i == 0 else None,
+                parse_mode="HTML",
             )
             for i, source in enumerate(sources)
         ]
 
     if all(p.tg_file_id for p in photos):
         try:
-            await bot.send_media_group(chat_id, build([p.tg_file_id for p in photos]))
-            return
+            return await bot.send_media_group(
+                chat_id, build([p.tg_file_id for p in photos])
+            )
         except TelegramBadRequest as error:
             log.warning("album_file_id_failed", error=str(error))
+
     sources = [await _from_disk(storage, p) for p in photos]
     sent = await bot.send_media_group(chat_id, build(sources))
+
     for photo, message in zip(photos, sent, strict=False):
         if message.photo:
             photo.tg_file_id = message.photo[-1].file_id
             photo.tg_file_unique_id = message.photo[-1].file_unique_id
+
     await session.commit()
+    return sent

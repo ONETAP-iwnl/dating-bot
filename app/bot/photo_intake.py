@@ -22,8 +22,6 @@ from app.bot import texts
 from app.core.logging import get_logger
 from app.services import photos as photos_service
 from app.services import profiles as profiles_service
-from app.core.photo_check import PhotoModerationResult
-from app.services.image_scan import scan_image
 from app.services.photo_moderation import moderate_photo
 from app.services.profile_logs import add_log
 from app.services.imaging import ImageError, process_image
@@ -36,17 +34,6 @@ MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024
 DOWNLOAD_TIMEOUT = 60  # секунд на одну попытку
 DOWNLOAD_ATTEMPTS = 3
 _PROCESSING = asyncio.Semaphore(2)
-
-
-async def _with_scan(moderation: PhotoModerationResult, image: bytes) -> PhotoModerationResult:
-    """Добавляет к решению автомодерации результат поиска QR и рекламного текста на фото."""
-    async with _PROCESSING:
-        scan = await asyncio.to_thread(scan_image, image)
-    if not scan.reasons:
-        return moderation
-    reasons = [moderation.reason] if moderation.manual_review else []
-    reasons.extend(scan.reasons)
-    return PhotoModerationResult(True, moderation.categories + scan.reasons, "; ".join(reasons))
 
 
 async def _download(bot: Bot, tg_photo: PhotoSize) -> io.BytesIO | None:
@@ -88,7 +75,6 @@ async def intake_photo(
     max_photos: int,
     openai_api_key: str = "",
     photo_moderation_enabled: bool = True,
-    photo_scan_enabled: bool = True,
 ) -> IntakeResult:
     assert message.from_user is not None and message.photo
     user_id = message.from_user.id
@@ -115,11 +101,11 @@ async def intake_photo(
         except ImageError as error:
             return _fail(str(error))
 
+    existing_profile = await profiles_service.get_profile(session, user_id)
+
     moderation = await moderate_photo(
         processed.main, openai_api_key, enabled=photo_moderation_enabled
     )
-    if photo_scan_enabled:
-        moderation = await _with_scan(moderation, processed.main)
     log.info(
         "photo_moderated",
         user_id=user_id,
@@ -149,21 +135,25 @@ async def intake_photo(
     except LockError:
         return _fail(texts.PHOTO_BUSY)
 
-    if moderation.manual_review:
+    if moderation.manual_review and existing_profile is None:
         await redis.set(f"photo_manual_review:{user_id}", "1")
+
+    # Любое изменение фото уже существующей анкеты требует ручного подтверждения.
+    if existing_profile is not None:
+        await profiles_service.mark_for_review(session, user_id)
+
+    log_manual = moderation.manual_review or existing_profile is not None
+    log_details = moderation.reason
+    if existing_profile is not None:
+        log_details = "Фото изменено; анкета направлена на ручную модерацию. " + moderation.reason
     try:
         await add_log(
             session, user_id, "photo_upload",
-            "manual_review" if moderation.manual_review else "auto_approved",
-            moderation.reason,
+            "manual_review" if log_manual else "auto_approved",
+            log_details,
         )
     except Exception:
         log.exception("photo_moderation_log_failed", user_id=user_id)
-
-    # Для готовой анкеты помечаем ручную проверку только при срабатывании автомодерации.
-    profile = await profiles_service.get_profile(session, user_id)
-    if profile is not None and moderation.manual_review:
-        await profiles_service.mark_for_review(session, user_id)
     return IntakeResult(
         ok=True,
         text=texts.PHOTO_ADDED.format(count=count, max=max_photos),

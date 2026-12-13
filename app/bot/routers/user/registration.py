@@ -7,8 +7,6 @@
 
 from dataclasses import dataclass
 
-from typing import Any
-
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import StateFilter
@@ -21,7 +19,6 @@ from app.bot import keyboards, texts
 from app.bot.photo_intake import intake_photo, replace_flag_key
 from app.bot.states import RegStates
 from app.bot.views import show_draft_preview
-from app.core.ad_filter import find_ads
 from app.services import photos as photos_service
 from app.services import profiles as profiles_service
 from app.services.profile_logs import add_log
@@ -241,7 +238,7 @@ async def on_photo(
 ) -> None:
     result = await intake_photo(
         message, bot, session, redis, photo_storage, app_settings["MAX_PHOTOS"],
-        openai_api_key, photo_moderation_enabled, app_settings["PHOTO_SCAN_ENABLED"],
+        openai_api_key, photo_moderation_enabled,
     )
     markup = keyboards.reg_photos_kb(True) if result.ok else None
     await message.answer(result.text, reply_markup=markup)
@@ -292,7 +289,6 @@ async def on_confirm(
     session: AsyncSession,
     user_role: str,
     redis: Redis,
-    app_settings: dict[str, Any],
 ) -> None:
     user = callback.from_user
     # Без юзернейма с человеком не связаться. Берём его из самого нажатия кнопки,
@@ -313,13 +309,6 @@ async def on_confirm(
         return
 
     pending = bool(await redis.get(f"photo_manual_review:{user.id}"))
-    # Реклама и продажи в тексте анкеты: такая анкета уходит на проверку модератору
-    ad_reasons = (
-        find_ads(data["nickname"], data["group"], data.get("description"))
-        if app_settings["AD_FILTER_ENABLED"]
-        else []
-    )
-    pending = pending or bool(ad_reasons)
     await profiles_service.finalize_registration(
         session,
         user.id,
@@ -334,9 +323,7 @@ async def on_confirm(
     await add_log(
         session, user.id, "profile_created",
         "manual_review" if pending else "auto_approved",
-        "Создана новая анкета; "
-        + ("отправлена на ручную модерацию" if pending else "автомодерация пройдена")
-        + (f"; в тексте: {', '.join(ad_reasons)}" if ad_reasons else ""),
+        "Создана новая анкета; " + ("отправлена на ручную модерацию" if pending else "автомодерация фото пройдена"),
     )
     await redis.delete(f"photo_manual_review:{user.id}")
     await state.clear()

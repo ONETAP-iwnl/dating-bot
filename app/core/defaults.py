@@ -51,12 +51,6 @@ SETTINGS: dict[str, SettingSpec] = {
     "MIN_AGE": SettingSpec(18, "Минимальный возраст", 16, 99),
     "MAX_PHOTOS": SettingSpec(3, "Максимум фото в анкете", 1, 10),
     "DESCRIPTION_MAX": SettingSpec(500, "Максимум символов в описании", 50, 1000),
-    "AD_FILTER_ENABLED": SettingSpec(
-        True, "Отправлять анкеты с рекламой в тексте на проверку модератору"
-    ),
-    "PHOTO_SCAN_ENABLED": SettingSpec(
-        True, "Искать QR-коды и рекламный текст на фото (локально, бесплатно)"
-    ),
     "PREMODERATION": SettingSpec(
         False, "Показывать новые анкеты только после одобрения модератором"
     ),

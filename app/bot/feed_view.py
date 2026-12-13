@@ -19,7 +19,7 @@ MESSAGE_CLIP = 250  # символов сообщения в подписи (п�
 
 @dataclass
 class CardView:
-    photo: Photo
+    photos: list[Photo]
     caption: str
     markup: InlineKeyboardMarkup | None
 
@@ -91,4 +91,4 @@ async def build_card(
     markup = keyboards.card_kb(
         target_id, mode, len(photos), index, link, attached=attached, pager=pager
     )
-    return CardView(photos[index], caption, markup)
+    return CardView(photos[:3], caption, markup)

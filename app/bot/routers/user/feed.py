@@ -85,38 +85,6 @@ async def on_rate(
     await _after_answer(callback, bot, session, redis, photo_storage, mode, app_settings)
 
 
-@router.callback_query(F.data.regexp(callbacks.NAV_PATTERN))
-async def on_photo_nav(
-    callback: CallbackQuery,
-    session: AsyncSession,
-    redis: Redis,
-    photo_storage: PhotoStorage,
-    app_settings: dict[str, Any],
-) -> None:
-    parsed = callbacks.parse_nav(callback.data)
-    message = callback.message if isinstance(callback.message, Message) else None
-    if parsed is None or message is None:
-        await callback.answer(texts.STALE_BUTTON)
-        return
-    target_id, index, mode = parsed
-    viewer_id = callback.from_user.id
-
-    allowed = (
-        await feed_service.is_matched(session, viewer_id, target_id)
-        if mode == "m"
-        else await feed_service.may_act(session, redis, viewer_id, target_id)
-    )
-    if not allowed:
-        await callback.answer(texts.STALE_BUTTON)
-        return
-    attached = bool(await redis.exists(feed_service.message_key(viewer_id, target_id)))
-    view = await build_card(session, viewer_id, target_id, mode, index, app_settings, attached)
-    if view is None:
-        await callback.answer(texts.UNAVAILABLE)
-        return
-    await cards.edit_photo_card(message, view.photo, session, photo_storage, view.caption, view.markup)
-    await callback.answer()
-
 
 @router.callback_query(F.data.regexp(callbacks.PAGER_PATTERN))
 async def on_incoming_pager(
@@ -164,6 +132,7 @@ async def on_open_incoming(
     )
 
 
+
 async def _open_card(
     callback: CallbackQuery,
     bot: Bot,
@@ -173,15 +142,29 @@ async def _open_card(
     mode: str,
     settings: dict[str, Any],
 ) -> bool:
-    """Присылает анкету отдельным сообщением. False, если показывать её уже нельзя."""
-    view = await build_card(session, callback.from_user.id, target_id, mode, 0, settings)
+    """Присылает все фотографии анкеты альбомом."""
+    view = await build_card(
+        session, callback.from_user.id, target_id, mode, 0, settings
+    )
     if view is None:
         await callback.answer(texts.UNAVAILABLE, show_alert=True)
         return False
-    await cards.send_photo_card(
-        bot, callback.from_user.id, view.photo, session, storage, view.caption, view.markup
-    )
+
+    if len(view.photos) >= 2:
+        await cards.send_album(
+            bot, callback.from_user.id, view.photos[:3],
+            session, storage, view.caption
+        )
+        await bot.send_message(
+            callback.from_user.id, "Анкета:", reply_markup=view.markup
+        )
+    else:
+        await cards.send_photo_card(
+            bot, callback.from_user.id, view.photos[0],
+            session, storage, view.caption, view.markup
+        )
     return True
+
 
 
 @router.callback_query(F.data.regexp(callbacks.OPEN_PATTERN))

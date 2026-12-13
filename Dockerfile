@@ -9,11 +9,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /srv
 
-# Tesseract: распознавание текста на фото (поиск рекламы). Русский и английский языки.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus tesseract-ocr-eng \
-    && rm -rf /var/lib/apt/lists/*
-
 # Сначала зависимости: слой кэшируется, пока не меняется pyproject.toml
 COPY pyproject.toml ./
 RUN mkdir app && touch app/__init__.py \

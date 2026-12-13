@@ -15,6 +15,7 @@ from sqlalchemy.orm import aliased
 from app.core.roles import Role
 from app.models import Complaint, ModerationAction, Outbox, Profile, ProfileLog, User
 from app.services import profiles as profiles_service
+from app.services.profile_logs import build_profile_snapshot
 
 CLAIM_MINUTES = 15
 CLAIM_ATTEMPTS = 5
@@ -259,7 +260,7 @@ async def ban(session: AsyncSession, actor_id: int, target_id: int, comment: str
         return False
     await _set_ban(session, target_id)
     await log_action(session, actor_id, "shadow_ban", target_id, comment)
-    session.add(ProfileLog(user_id=target_id, event="profile_moderation", result="rejected", details=comment or "Отклонена модератором"))
+    session.add(ProfileLog(user_id=target_id, event="profile_moderation", result="rejected", details=comment or "Отклонена модератором", snapshot=await build_profile_snapshot(session, target_id)))
     await session.commit()
     return True
 
@@ -325,7 +326,7 @@ async def approve(session: AsyncSession, actor_id: int, target_id: int) -> bool:
     if first_time:
         session.add(Outbox(user_id=target_id, type="profile_approved", payload={}))
     await log_action(session, actor_id, "approve", target_id)
-    session.add(ProfileLog(user_id=target_id, event="profile_moderation", result="approved", details="Одобрена модератором"))
+    session.add(ProfileLog(user_id=target_id, event="profile_moderation", result="approved", details="Одобрена модератором", snapshot=await build_profile_snapshot(session, target_id)))
     await session.commit()
     return True
 

@@ -21,7 +21,6 @@ from app.bot.states import EditStates
 from app.bot.views import show_my_profile
 from app.services import photos as photos_service
 from app.services import profiles as profiles_service
-from app.core.ad_filter import find_ads
 from app.services.profile_logs import add_log
 from app.services.validation import (
     ValidationError,
@@ -137,11 +136,7 @@ async def on_edit_text(
         await message.answer(texts.EDIT_LIMIT)
         return
     await profiles_service.update_profile(session, user_id, **{column: value, "needs_review": True})
-    details = f"Изменено поле: {field}"
-    ad_reasons = find_ads(value) if app_settings["AD_FILTER_ENABLED"] and isinstance(value, str) else []
-    if ad_reasons:
-        details += f"; похоже на рекламу: {', '.join(ad_reasons)}"
-    await add_log(session, user_id, "profile_updated", "manual_review", details)
+    await add_log(session, user_id, "profile_updated", "manual_review", f"Изменено поле: {field}")
     await state.clear()
     await message.answer(texts.SAVED)
     await show_my_profile(bot, user_id, user_id, session, redis, photo_storage)
@@ -273,7 +268,7 @@ async def on_edit_photo(
 ) -> None:
     result = await intake_photo(
         message, bot, session, redis, photo_storage, app_settings["MAX_PHOTOS"],
-        openai_api_key, photo_moderation_enabled, app_settings["PHOTO_SCAN_ENABLED"],
+        openai_api_key, photo_moderation_enabled,
     )
     if message.from_user is None:
         return
@@ -345,6 +340,7 @@ async def on_photos_done(
 # --- пауза, удаление, отмена -------------------------------------------------------------------
 
 
+
 @router.callback_query(F.data == "me:pause")
 async def on_pause(
     callback: CallbackQuery,
@@ -359,13 +355,20 @@ async def on_pause(
     except profiles_service.ProfileError as error:
         await callback.answer(str(error), show_alert=True)
         return
+
     await callback.answer(texts.PAUSED_ON if paused else texts.PAUSED_OFF)
+
     message = _message(callback)
-    if message is not None and message.photo:
-        # Обновляем ту же карточку: поменяются статус и кнопка
-        await show_my_profile(bot, user_id, user_id, session, redis, photo_storage, edit=message)
-    else:
-        await show_my_profile(bot, user_id, user_id, session, redis, photo_storage)
+    if message is not None:
+        try:
+            await message.delete()
+        except Exception:
+            pass
+
+    await show_my_profile(
+        bot, user_id, user_id, session, redis, photo_storage
+    )
+
 
 
 @router.callback_query(F.data == "me:delete")

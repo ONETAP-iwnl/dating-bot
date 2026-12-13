@@ -1,5 +1,6 @@
 """Показ ленты, входящих оценок и матчей. Общий код для кнопок меню и обработчиков карточек."""
 
+import json
 from typing import Any
 
 from aiogram import Bot
@@ -17,6 +18,7 @@ from app.storage.base import PhotoStorage
 MAX_SHOW_ATTEMPTS = 5
 
 
+
 async def present(
     bot: Bot,
     session: AsyncSession,
@@ -28,23 +30,59 @@ async def present(
     settings: dict[str, Any],
     replace: Message | None,
 ) -> bool:
-    """Показывает карточку. replace — сообщение, которое заменяем (иначе шлём новое)."""
+    """Показывает все фото анкеты альбомом, кнопки — отдельным сообщением."""
     attached = bool(await redis.exists(feed_service.message_key(viewer_id, target_id)))
     view = await build_card(session, viewer_id, target_id, mode, 0, settings, attached)
     if view is None:
         return False
+
     if mode in ("f", "i"):
-        # Оценить можно только ту карточку, которую бот показал сейчас (раздел 4.2 ТЗ)
         await feed_service.set_current(redis, viewer_id, target_id)
     if mode == "f":
         await feed_service.bump_views(session, target_id)
+
+    album_key = f"feed:album:{viewer_id}:{mode}"
+
+    # Удаляем предыдущие фотографии альбома.
+    old_ids = await redis.get(album_key)
+    if old_ids:
+        try:
+            for message_id in json.loads(old_ids):
+                try:
+                    await bot.delete_message(viewer_id, int(message_id))
+                except TelegramBadRequest:
+                    pass
+        finally:
+            await redis.delete(album_key)
+
+    # Удаляем старое сообщение с кнопками.
     if replace is not None:
-        await cards.edit_photo_card(replace, view.photo, session, storage, view.caption, view.markup)
+        try:
+            await replace.delete()
+        except TelegramBadRequest:
+            pass
+
+    if len(view.photos) >= 2:
+        sent = await cards.send_album(
+            bot, viewer_id, view.photos[:3], session, storage, view.caption
+        )
+        await redis.set(
+            album_key,
+            json.dumps([message.message_id for message in sent]),
+            ex=86400,
+        )
+        await bot.send_message(
+            viewer_id, "Оцените анкету:", reply_markup=view.markup
+        )
     else:
         await cards.send_photo_card(
-            bot, viewer_id, view.photo, session, storage, view.caption, view.markup
+            bot, viewer_id, view.photos[0], session, storage,
+            view.caption, view.markup
         )
+
     return True
+
+
 
 
 async def advance(
@@ -57,26 +95,46 @@ async def advance(
     settings: dict[str, Any],
     replace: Message | None = None,
 ) -> bool:
-    """Показывает следующую анкету ленты (f) или следующую входящую оценку (i)."""
+    """Показывает следующую анкету и удаляет предыдущую."""
     viewer = await profiles_service.get_profile(session, viewer_id)
+
     for _ in range(MAX_SHOW_ATTEMPTS):
         if mode == "f":
             target_id = await feed_service.next_target(session, redis, viewer, settings)
         else:
             target_id = await feed_service.first_incoming(session, viewer_id, settings)
+
         if target_id is None:
             break
-        if await present(bot, session, redis, storage, viewer_id, target_id, mode, settings, replace):
+
+        if await present(
+            bot, session, redis, storage, viewer_id,
+            target_id, mode, settings, replace
+        ):
             return True
 
-    # Показывать больше нечего: убираем старую карточку и говорим об этом
+    # Удаляем предыдущий альбом.
+    album_key = f"feed:album:{viewer_id}:{mode}"
+    old_ids = await redis.get(album_key)
+
+    if old_ids:
+        import json
+        for message_id in json.loads(old_ids):
+            try:
+                await bot.delete_message(viewer_id, int(message_id))
+            except TelegramBadRequest:
+                pass
+        await redis.delete(album_key)
+
     if replace is not None:
         try:
             await replace.delete()
         except TelegramBadRequest:
             pass
+
     await bot.send_message(
-        viewer_id, texts.FEED_EMPTY if mode == "f" else texts.INCOMING_EMPTY
+        viewer_id,
+        texts.FEED_EMPTY if mode == "f" else texts.INCOMING_EMPTY,
     )
     return False
 

@@ -13,6 +13,7 @@ from app.services import ratings as ratings_service
 from app.storage.base import PhotoStorage
 
 
+
 async def show_my_profile(
     bot: Bot,
     chat_id: int,
@@ -24,9 +25,7 @@ async def show_my_profile(
     *,
     edit: Message | None = None,
 ) -> bool:
-    """Показывает свою анкету с меню правок. Возвращает False, если анкеты нет.
-
-    edit — сообщение, которое нужно заменить (листание фото), иначе шлётся новое."""
+    """Показывает свою анкету: все фото альбомом, кнопки отдельным сообщением."""
     profile = await profiles_service.get_profile(session, user_id)
     if not profiles_service.is_ready(profile):
         await bot.send_message(chat_id, texts.NEED_PROFILE)
@@ -36,26 +35,38 @@ async def show_my_profile(
     paused = await profiles_service.effective_status(profile, redis) == "paused"
     status = texts.STATUS_PAUSED if paused else texts.STATUS_ACTIVE
     count, average = await ratings_service.received_stats(session, user_id)
+
     if count and average is not None:
         rated = texts.MY_RATINGS.format(
             count=count, times=texts.times_word(count), average=f"{average:.1f}"
         )
     else:
         rated = texts.MY_RATINGS_NONE
+
     footer = f"{rated}\n{status}"
-    caption = card_caption(profile.nickname, profile.age, profile.group_name, profile.description, footer)
+    caption = card_caption(
+        profile.nickname, profile.age, profile.group_name, profile.description, footer
+    )
+    markup = keyboards.profile_kb(len(photos), 0, paused)
+
+    if edit is not None:
+        try:
+            await edit.delete()
+        except Exception:
+            pass
 
     if not photos:
-        await bot.send_message(chat_id, caption, reply_markup=keyboards.profile_kb(0, 0, paused))
-        return True
-
-    index %= len(photos)
-    markup = keyboards.profile_kb(len(photos), index, paused)
-    if edit is not None:
-        await cards.edit_photo_card(edit, photos[index], session, storage, caption, markup)
+        await bot.send_message(chat_id, caption, reply_markup=markup)
+    elif len(photos) == 1:
+        await cards.send_photo_card(
+            bot, chat_id, photos[0], session, storage, caption, markup
+        )
     else:
-        await cards.send_photo_card(bot, chat_id, photos[index], session, storage, caption, markup)
+        await cards.send_album(bot, chat_id, photos[:3], session, storage, caption)
+        await bot.send_message(chat_id, "Управление анкетой:", reply_markup=markup)
+
     return True
+
 
 
 async def show_draft_preview(
