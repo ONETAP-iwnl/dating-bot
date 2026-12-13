@@ -58,14 +58,16 @@ async def add_log(
 
 
 async def latest_logs(session: AsyncSession, limit: int = 5, offset: int = 0):
-    """Последнее событие автомодерации для каждого пользователя."""
+    """Последнее событие (автомодерация или решение модератора) для каждого пользователя."""
     latest_ids = (
         select(
             ProfileLog.user_id,
             func.max(ProfileLog.id).label("latest_id"),
         )
         .where(
-            ProfileLog.event.in_(("photo_upload", "profile_created", "profile_updated"))
+            ProfileLog.event.in_(
+                ("photo_upload", "profile_created", "profile_updated", "profile_moderation")
+            )
         )
         .group_by(ProfileLog.user_id)
         .subquery()

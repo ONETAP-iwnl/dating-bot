@@ -19,6 +19,7 @@ from app.bot.photo_intake import intake_photo, replace_flag_key
 from app.bot.routers.user.registration import clear_markup
 from app.bot.states import EditStates
 from app.bot.views import show_my_profile
+from app.core.ad_filter import find_ads
 from app.services import photos as photos_service
 from app.services import profiles as profiles_service
 from app.services.profile_logs import add_log
@@ -136,7 +137,11 @@ async def on_edit_text(
         await message.answer(texts.EDIT_LIMIT)
         return
     await profiles_service.update_profile(session, user_id, **{column: value, "needs_review": True})
-    await add_log(session, user_id, "profile_updated", "manual_review", f"Изменено поле: {field}")
+    details = f"Изменено поле: {field}"
+    ad_reasons = find_ads(value) if app_settings["AD_FILTER_ENABLED"] and isinstance(value, str) else []
+    if ad_reasons:
+        details += f"; похоже на рекламу: {', '.join(ad_reasons)}"
+    await add_log(session, user_id, "profile_updated", "manual_review", details)
     await state.clear()
     await message.answer(texts.SAVED)
     await show_my_profile(bot, user_id, user_id, session, redis, photo_storage)
@@ -268,7 +273,7 @@ async def on_edit_photo(
 ) -> None:
     result = await intake_photo(
         message, bot, session, redis, photo_storage, app_settings["MAX_PHOTOS"],
-        openai_api_key, photo_moderation_enabled,
+        openai_api_key, photo_moderation_enabled, app_settings["PHOTO_SCAN_ENABLED"],
     )
     if message.from_user is None:
         return

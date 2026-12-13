@@ -22,7 +22,8 @@ from app.bot import texts
 from app.core.logging import get_logger
 from app.services import photos as photos_service
 from app.services import profiles as profiles_service
-from app.services.photo_moderation import moderate_photo
+from app.services.image_scan import scan_image
+from app.services.photo_moderation import PhotoModerationResult, moderate_photo
 from app.services.profile_logs import add_log
 from app.services.imaging import ImageError, process_image
 from app.storage.base import PhotoStorage
@@ -34,6 +35,17 @@ MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024
 DOWNLOAD_TIMEOUT = 60  # секунд на одну попытку
 DOWNLOAD_ATTEMPTS = 3
 _PROCESSING = asyncio.Semaphore(2)
+
+
+async def _with_scan(moderation: PhotoModerationResult, image: bytes) -> PhotoModerationResult:
+    """Добавляет к решению автомодерации результат поиска QR и рекламного текста на фото."""
+    async with _PROCESSING:
+        scan = await asyncio.to_thread(scan_image, image)
+    if not scan.reasons:
+        return moderation
+    reasons = [moderation.reason] if moderation.manual_review else []
+    reasons.extend(scan.reasons)
+    return PhotoModerationResult(True, moderation.categories + scan.reasons, "; ".join(reasons))
 
 
 async def _download(bot: Bot, tg_photo: PhotoSize) -> io.BytesIO | None:
@@ -75,6 +87,7 @@ async def intake_photo(
     max_photos: int,
     openai_api_key: str = "",
     photo_moderation_enabled: bool = True,
+    photo_scan_enabled: bool = True,
 ) -> IntakeResult:
     assert message.from_user is not None and message.photo
     user_id = message.from_user.id
@@ -101,11 +114,16 @@ async def intake_photo(
         except ImageError as error:
             return _fail(str(error))
 
-    existing_profile = await profiles_service.get_profile(session, user_id)
+    # Готовая анкета: любое изменение фото идёт на ручное подтверждение. Стёртая анкета
+    # (человек удалил её и регистрируется заново) в счёт не идёт: у неё действует
+    # обычная автомодерация, иначе помеченное фото одобрялось бы без проверки.
+    has_profile = profiles_service.is_ready(await profiles_service.get_profile(session, user_id))
 
     moderation = await moderate_photo(
         processed.main, openai_api_key, enabled=photo_moderation_enabled
     )
+    if photo_scan_enabled:
+        moderation = await _with_scan(moderation, processed.main)
     log.info(
         "photo_moderated",
         user_id=user_id,
@@ -135,16 +153,16 @@ async def intake_photo(
     except LockError:
         return _fail(texts.PHOTO_BUSY)
 
-    if moderation.manual_review and existing_profile is None:
+    if moderation.manual_review and not has_profile:
         await redis.set(f"photo_manual_review:{user_id}", "1")
 
     # Любое изменение фото уже существующей анкеты требует ручного подтверждения.
-    if existing_profile is not None:
+    if has_profile:
         await profiles_service.mark_for_review(session, user_id)
 
-    log_manual = moderation.manual_review or existing_profile is not None
+    log_manual = moderation.manual_review or has_profile
     log_details = moderation.reason
-    if existing_profile is not None:
+    if has_profile:
         log_details = "Фото изменено; анкета направлена на ручную модерацию. " + moderation.reason
     try:
         await add_log(

@@ -118,7 +118,6 @@ async def advance(
     old_ids = await redis.get(album_key)
 
     if old_ids:
-        import json
         for message_id in json.loads(old_ids):
             try:
                 await bot.delete_message(viewer_id, int(message_id))
