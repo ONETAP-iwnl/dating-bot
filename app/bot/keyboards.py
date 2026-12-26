@@ -10,6 +10,7 @@ import re
 from app.bot import callbacks, texts
 from app.core.complaint_rules import REASON_CODES, REASON_TITLES
 from app.core.roles import Role, has_role
+from app.core.support_rules import USER_STATUS
 
 Button = tuple[str, str]  # (текст, callback_data)
 
@@ -29,7 +30,7 @@ def main_menu(role: str) -> ReplyKeyboardMarkup:
     rows = [
         [KeyboardButton(text=texts.BTN_VIEW)],
         [KeyboardButton(text=texts.BTN_INCOMING), KeyboardButton(text=texts.BTN_MATCHES)],
-        [KeyboardButton(text=texts.BTN_PROFILE)],
+        [KeyboardButton(text=texts.BTN_PROFILE), KeyboardButton(text=texts.BTN_SUPPORT)],
     ]
     staff = []
     if has_role(role, Role.MODERATOR):
@@ -243,11 +244,12 @@ def comment_kb() -> InlineKeyboardMarkup:
 # --- модерация -----------------------------------------------------------------------------------
 
 
-def mod_menu_kb(complaints: int, reviews: int, banned: int) -> InlineKeyboardMarkup:
+def mod_menu_kb(complaints: int, reviews: int, banned: int, tickets: int = 0) -> InlineKeyboardMarkup:
     return kb(
         [(texts.MOD_BTN_COMPLAINTS.format(count=complaints), "md:c")],
         [(texts.MOD_BTN_REVIEWS.format(count=reviews), "md:r")],
         [(texts.MOD_BTN_BANNED.format(count=banned), "md:b:0")],
+        [(texts.SUPPORT_STAFF_BTN.format(count=tickets), callbacks.queue_data("o", 0))],
         [(texts.MOD_BTN_SEARCH, "md:s")],
     )
 
@@ -317,9 +319,13 @@ def person_kb(target_id: int, status: str, needs_review: bool) -> InlineKeyboard
 # --- админ-панель --------------------------------------------------------------------------------
 
 
-def admin_menu_kb() -> InlineKeyboardMarkup:
+def admin_menu_kb(tickets: int = 0) -> InlineKeyboardMarkup:
     return kb(
         [(texts.ADMIN_BTN_STATS, "ad:st:d"), ("📋 Логи", "ad:logs")],
+        [
+            (texts.SUPPORT_STAFF_BTN.format(count=tickets), callbacks.queue_data("o", 0)),
+            (texts.ADMIN_BTN_BROADCAST, "ad:bc"),
+        ],
         [(texts.ADMIN_BTN_MODS, "ad:mods")],
         [(texts.ADMIN_BTN_SETTINGS, "ad:set")],
         [(texts.ADMIN_BTN_SEARCH, "md:s")],
@@ -396,3 +402,107 @@ def setting_bool_kb(index: int) -> InlineKeyboardMarkup:
 
 def setting_int_kb() -> InlineKeyboardMarkup:
     return kb([(texts.ADMIN_BTN_BACK, "ad:set")])
+
+
+# --- Тех. поддержка ------------------------------------------------------------------------------
+
+
+def support_menu_kb(tickets: int) -> InlineKeyboardMarkup:
+    return kb(
+        [(texts.SUPPORT_BTN_NEW, callbacks.SUPPORT_NEW)],
+        [(texts.SUPPORT_BTN_MY.format(count=tickets), callbacks.SUPPORT_LIST)],
+    )
+
+
+def support_cancel_kb() -> InlineKeyboardMarkup:
+    return kb([(texts.BTN_CANCEL, callbacks.SUPPORT_CANCEL)])
+
+
+def tickets_kb(rows: list[tuple[int, str, str]]) -> InlineKeyboardMarkup:
+    """Мои обращения: (id, статус, тема)."""
+    buttons: list[list[Button]] = [
+        [(f"№{ticket_id} · {USER_STATUS[status]} · {subject}"[:60], callbacks.ticket_open_data(ticket_id))]
+        for ticket_id, status, subject in rows
+    ]
+    buttons.append([(texts.SUPPORT_BTN_NEW, callbacks.SUPPORT_NEW)])
+    return kb(*buttons)
+
+
+def ticket_kb(ticket_id: int, status: str) -> InlineKeyboardMarkup:
+    rows: list[list[Button]] = []
+    if status != "closed":
+        rows.append(
+            [
+                (texts.SUPPORT_BTN_REPLY, callbacks.ticket_reply_data(ticket_id)),
+                (texts.SUPPORT_BTN_CLOSE, callbacks.ticket_close_data(ticket_id)),
+            ]
+        )
+    rows.append([(texts.SUPPORT_BTN_BACK, callbacks.SUPPORT_LIST)])
+    return kb(*rows)
+
+
+def ticket_notice_kb(ticket_id: int) -> InlineKeyboardMarkup:
+    return kb([(texts.SUPPORT_BTN_OPEN, callbacks.ticket_open_data(ticket_id))])
+
+
+def staff_notice_ticket_kb(ticket_id: int) -> InlineKeyboardMarkup:
+    return kb([(texts.SUPPORT_BTN_OPEN, callbacks.staff_open_data(ticket_id))])
+
+
+def staff_queue_kb(
+    rows: list[tuple[int, str]], status: str, page: int, total_pages: int
+) -> InlineKeyboardMarkup:
+    """Очередь сотрудника: (id, тема). status: open | answered."""
+    short = "o" if status == "open" else "a"
+    buttons: list[list[Button]] = [
+        [(f"№{ticket_id} · {subject}"[:60], callbacks.staff_open_data(ticket_id))]
+        for ticket_id, subject in rows
+    ]
+    nav: list[Button] = []
+    if page > 0:
+        nav.append((texts.MOD_BTN_PREV_PAGE, callbacks.queue_data(short, page - 1)))
+    if page + 1 < total_pages:
+        nav.append((texts.MOD_BTN_NEXT_PAGE, callbacks.queue_data(short, page + 1)))
+    if nav:
+        buttons.append(nav)
+    other = ("a", texts.SUPPORT_STAFF_TAB_ANSWERED) if short == "o" else ("o", texts.SUPPORT_STAFF_TAB_OPEN)
+    buttons.append([(other[1], callbacks.queue_data(other[0], 0))])
+    buttons.append([(texts.MOD_BTN_BACK, "md:menu")])
+    return kb(*buttons)
+
+
+def staff_ticket_kb(ticket_id: int, status: str) -> InlineKeyboardMarkup:
+    rows: list[list[Button]] = []
+    if status != "closed":
+        rows.append(
+            [
+                (texts.SUPPORT_STAFF_BTN_REPLY, callbacks.staff_reply_data(ticket_id)),
+                (texts.SUPPORT_STAFF_BTN_CLOSE, callbacks.staff_close_data(ticket_id)),
+            ]
+        )
+    rows.append([(texts.SUPPORT_STAFF_BTN_LIST, callbacks.queue_data("o", 0))])
+    return kb(*rows)
+
+
+def staff_reply_cancel_kb() -> InlineKeyboardMarkup:
+    return kb([(texts.BTN_CANCEL, callbacks.STAFF_REPLY_CANCEL)])
+
+
+# --- рассылка ------------------------------------------------------------------------------------
+
+
+def broadcast_confirm_kb(count: int) -> InlineKeyboardMarkup:
+    return kb(
+        [
+            (texts.BROADCAST_BTN_SEND.format(count=count), "ad:bc:go"),
+            (texts.BROADCAST_BTN_CANCEL, "ad:bc:x"),
+        ]
+    )
+
+
+def broadcast_cancel_kb() -> InlineKeyboardMarkup:
+    return kb([(texts.BROADCAST_BTN_CANCEL, "ad:bc:x")])
+
+
+def broadcast_status_kb(broadcast_id: int) -> InlineKeyboardMarkup:
+    return kb([(texts.BROADCAST_BTN_STATUS, f"ad:bcs:{broadcast_id}")], [(texts.ADMIN_BTN_BACK, "ad:menu")])

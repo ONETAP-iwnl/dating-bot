@@ -63,6 +63,9 @@ SETTINGS: dict[str, SettingSpec] = {
     "DIGEST_INTERVAL_MIN": SettingSpec(
         0, "Период дайджеста входящих оценок, минуты (0 — выключен, каждая оценка приходит сразу)", 0, 1440
     ),
+    "FEED_RESET_HOURS": SettingSpec(
+        8, "Через сколько часов после конца ленты анкеты открываются снова", 1, 168
+    ),
     "COMPLAINTS_DAILY_LIMIT": SettingSpec(10, "Жалоб в сутки от одного пользователя", 1, 100),
     "EDITS_DAILY_LIMIT": SettingSpec(10, "Правок текстовых полей анкеты в сутки", 1, 100),
     "AUTO_HIDE_COMPLAINTS": SettingSpec(

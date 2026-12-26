@@ -19,6 +19,7 @@ from redis.asyncio import Redis
 from app.core.config import get_config
 from app.core.db import make_engine, make_session_factory
 from app.core.logging import get_logger, setup_logging
+from app.services import feed as feed_service
 from app.services import photos as photos_service
 from app.services import stats as stats_service
 from app.services.settings import SettingsService
@@ -49,6 +50,16 @@ async def snapshot_stats(ctx) -> dict:
     return metrics
 
 
+async def reset_feeds(ctx) -> int:
+    """Раз в минуту: откат ленты тем, у кого прошло FEED_RESET_HOURS часов после её конца."""
+    settings = await ctx["settings"].get_all()
+    async with ctx["session_factory"]() as session:
+        user_ids = await feed_service.reset_due_feeds(session, ctx["cache"], settings)
+    if user_ids:
+        log.info("feeds_reset", count=len(user_ids))
+    return len(user_ids)
+
+
 async def startup(ctx) -> None:
     config = get_config()
     setup_logging(config.log_level)
@@ -73,9 +84,10 @@ async def shutdown(ctx) -> None:
 
 
 class WorkerSettings:
-    functions = [ping, cleanup_photos, process_outbox, cleanup_outbox, snapshot_stats]
+    functions = [ping, cleanup_photos, process_outbox, cleanup_outbox, snapshot_stats, reset_feeds]
     cron_jobs = [
         cron(process_outbox, second=set(range(60)), run_at_startup=True, timeout=55),
+        cron(reset_feeds, second=0, run_at_startup=True, timeout=55),  # каждую минуту
         cron(cleanup_photos, hour=4, minute=0),  # 04:00 UTC
         cron(cleanup_outbox, hour=4, minute=10),
         cron(snapshot_stats, hour=0, minute=10),  # 00:10 UTC, срез за вчера

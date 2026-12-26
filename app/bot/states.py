@@ -41,8 +41,17 @@ class ModStates(StatesGroup):
     comment = State()  # внутренний комментарий к решению по жалобе
     search = State()  # поиск анкеты по @username или ID
     write = State()  # сообщение пользователю от модератора
+    ticket_reply = State()  # ответ в Тех. поддержке
 
 
 class AdminStates(StatesGroup):
     moderator = State()  # ввод @username или ID нового модератора
     setting = State()  # ввод нового значения настройки
+    broadcast = State()  # текст рассылки
+
+
+class SupportStates(StatesGroup):
+    """Тех. поддержка: человек пишет новое обращение или дописывает в существующее."""
+
+    new = State()
+    reply = State()

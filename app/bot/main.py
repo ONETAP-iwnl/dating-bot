@@ -31,6 +31,7 @@ from app.bot.routers.user import messages as user_messages
 from app.bot.routers.user import fallback as user_fallback
 from app.bot.routers.user import menu as user_menu
 from app.bot.routers.user import profile as user_profile
+from app.bot.routers.user import support as user_support
 from app.bot.routers.user import registration as user_registration
 from app.core.config import Config, get_config
 from app.core.db import make_engine, make_session_factory
@@ -74,6 +75,7 @@ def build_dispatcher(config: Config, redis: Redis, session_factory, settings: Se
     # 4. fallback ловит устаревшие кнопки и должен стоять последним.
     dp.include_router(user_menu.router)
     dp.include_router(user_commands.router)
+    dp.include_router(user_support.router)
     dp.include_router(moderator.router)
     dp.include_router(admin.router)
     dp.include_router(user_registration.router)

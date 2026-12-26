@@ -8,10 +8,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import case, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.feed_cycle import can_rerate
 from app.core.rules import is_deliverable, is_match
 from app.models import Interaction, Match, Outbox, User
 from app.services import profiles as profiles_service
@@ -101,6 +102,7 @@ async def rate(
     # Оценки из теневого бана сохраняются, но никому не доставляются и матчей не создают
     muted = viewer.status in profiles_service.HIDDEN_BY_MODERATION
 
+    old_score: int | None = None
     inserted = await session.execute(
         insert(Interaction)
         .values(
@@ -115,8 +117,43 @@ async def rate(
         .returning(Interaction.id)
     )
     if inserted.scalar_one_or_none() is None:
-        await session.rollback()
-        return RateResult("duplicate")
+        # Запись уже есть. Если это оценка прошлого круга (до отката ленты), оценку можно
+        # поставить заново; иначе это двойное нажатие или жалоба
+        previous = (
+            await session.execute(
+                select(Interaction.kind, Interaction.score, Interaction.created_at).where(
+                    Interaction.viewer_id == viewer_id, Interaction.target_id == target_id
+                )
+            )
+        ).first()
+        reset_at = viewer.feed_reset_at
+        if previous is None or not can_rerate(previous.kind, previous.created_at, reset_at):
+            await session.rollback()
+            return RateResult("duplicate")
+        # Условие по дате защищает от двойного нажатия: вторая попытка уже не подойдёт
+        updated = await session.execute(
+            update(Interaction)
+            .where(
+                Interaction.viewer_id == viewer_id,
+                Interaction.target_id == target_id,
+                Interaction.kind == "rate",
+                Interaction.created_at <= reset_at,
+            )
+            .values(
+                score=score,
+                muted=muted,
+                message=message,
+                created_at=func.now(),
+                # Тот же балл: адресат уже видел эту оценку, в список заново не возвращаем
+                seen_at=case((Interaction.score != score, None), else_=Interaction.seen_at),
+                delivered_at=None,
+            )
+            .returning(Interaction.id)
+        )
+        if updated.scalar_one_or_none() is None:
+            await session.rollback()
+            return RateResult("duplicate")
+        old_score = previous.score
 
     matched = False
     if not muted:
@@ -144,8 +181,11 @@ async def rate(
             # Обоим уходит сообщение о взаимной симпатии, отдельное «тебя оценили» не нужно
             session.add(Outbox(user_id=viewer_id, type="match", payload={"other_id": target_id}))
             session.add(Outbox(user_id=target_id, type="match", payload={"other_id": viewer_id}))
-        elif is_deliverable(score, settings["NOTIFY_MIN_SCORE"], muted) and await _can_notify(
-            session, target_id, settings
+        elif (
+            # Повторная оценка тем же баллом адресату не интересна
+            old_score != score
+            and is_deliverable(score, settings["NOTIFY_MIN_SCORE"], muted)
+            and await _can_notify(session, target_id, settings)
         ):
             await _enqueue_incoming(session, viewer_id, target_id, score, settings)
 

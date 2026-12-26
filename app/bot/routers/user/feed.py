@@ -107,9 +107,13 @@ async def on_incoming_pager(
     if not ids:
         await callback.answer(texts.INCOMING_EMPTY)
         return
-    position = ids.index(current_id) if current_id in ids else 0
-    step = -1 if direction == "p" else 1
-    target_id = ids[(position + step) % len(ids)]
+    if current_id in ids:
+        step = -1 if direction == "p" else 1
+        target_id = ids[(ids.index(current_id) + step) % len(ids)]
+    else:
+        # Показанная карточка уже отмечена просмотренной и в списке её нет:
+        # «вперёд» ведёт к самой новой из оставшихся, «назад» — к самой старой
+        target_id = ids[-1] if direction == "p" else ids[0]
     await callback.answer()
     if not await feed_flow.present(
         bot, session, redis, photo_storage, viewer_id, target_id, "i", app_settings, message
@@ -194,6 +198,9 @@ async def on_open_view(
     shown = await _open_card(callback, bot, session, photo_storage, target_id, mode, app_settings)
     if not shown:
         return
+    if mode == "n":
+        # Открыли по уведомлению: в списке «Мне поставили оценки» её больше не будет
+        await feed_service.mark_incoming_seen(session, viewer_id, target_id)
     await callback.answer()
     if isinstance(callback.message, Message):
         # Кнопка своё дело сделала: убираем её, текст уведомления остаётся

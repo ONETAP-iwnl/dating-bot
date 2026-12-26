@@ -72,6 +72,10 @@ class Profile(Base):
     # Когда анкету одобрили (модератор или автомодерация). Пока пусто, человек не оценивает
     # других и не виден в ленте
     approved_at: Mapped[datetime | None] = mapped_column(TZ)
+    # Круги ленты (app/core/feed_cycle.py): когда человек долистал ленту до конца и когда
+    # последний раз сделан «откат» — оценки старше этой даты не прячут анкету из ленты
+    feed_exhausted_at: Mapped[datetime | None] = mapped_column(TZ)
+    feed_reset_at: Mapped[datetime | None] = mapped_column(TZ)
     gender_changed_at: Mapped[datetime | None] = mapped_column(TZ)
     updated_at: Mapped[datetime] = mapped_column(
         TZ, server_default=func.now(), onupdate=func.now(), nullable=False

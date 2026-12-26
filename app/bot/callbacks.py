@@ -18,6 +18,11 @@ cx — отмена. Модерация (mc, mr, mb, md) описана в route
 Листание входящих оценок: iw:{id}:{p|n} — предыдущая / следующая относительно анкеты {id}.
 Сообщение от модератора: sm:{id} — «Прочитать».
 
+Тех. поддержка, человек: sp:new — новое обращение, sp:list — мои обращения, sp:x — отмена ввода,
+tk:{id} — открыть обращение, tr:{id} — дописать, tc:{id} — закрыть.
+Тех. поддержка, сотрудник: sq:{o|a}:{страница} — очередь (ждут ответа / отвечено),
+sv:{id} — открыть, sr:{id} — ответить, sr:x — отмена ввода, sx:{id} — закрыть.
+
 Без внешних зависимостей, чтобы проверять тестами.
 """
 
@@ -36,6 +41,17 @@ WRITE_PATTERN = r"^w:\d+:[fin]$"
 WRITE_CANCEL = "wx"
 PAGER_PATTERN = r"^iw:\d+:[pn]$"
 STAFF_READ_PATTERN = r"^sm:\d+$"
+TICKET_OPEN_PATTERN = r"^tk:\d+$"
+TICKET_REPLY_PATTERN = r"^tr:\d+$"
+TICKET_CLOSE_PATTERN = r"^tc:\d+$"
+QUEUE_PATTERN = r"^sq:[oa]:\d{1,4}$"
+STAFF_OPEN_PATTERN = r"^sv:\d+$"
+STAFF_REPLY_PATTERN = r"^sr:\d+$"
+STAFF_CLOSE_PATTERN = r"^sx:\d+$"
+SUPPORT_NEW = "sp:new"
+SUPPORT_LIST = "sp:list"
+SUPPORT_CANCEL = "sp:x"
+STAFF_REPLY_CANCEL = "sr:x"
 
 _RATE = re.compile(RATE_PATTERN)
 _SKIP = re.compile(SKIP_PATTERN)
@@ -158,3 +174,70 @@ def parse_staff_read(data: str | None) -> int | None:
     if not data or not _STAFF_READ.match(data):
         return None
     return int(data.split(":")[1])
+
+
+def _id_after_prefix(data: str | None, pattern: str) -> int | None:
+    if not data or not re.match(pattern, data):
+        return None
+    return int(data.split(":")[1])
+
+
+def ticket_open_data(ticket_id: int) -> str:
+    return f"tk:{ticket_id}"
+
+
+def ticket_reply_data(ticket_id: int) -> str:
+    return f"tr:{ticket_id}"
+
+
+def ticket_close_data(ticket_id: int) -> str:
+    return f"tc:{ticket_id}"
+
+
+def parse_ticket_open(data: str | None) -> int | None:
+    return _id_after_prefix(data, TICKET_OPEN_PATTERN)
+
+
+def parse_ticket_reply(data: str | None) -> int | None:
+    return _id_after_prefix(data, TICKET_REPLY_PATTERN)
+
+
+def parse_ticket_close(data: str | None) -> int | None:
+    return _id_after_prefix(data, TICKET_CLOSE_PATTERN)
+
+
+def queue_data(status: str, page: int) -> str:
+    """status: o — ждут ответа сотрудника, a — отвечено."""
+    return f"sq:{status}:{page}"
+
+
+def parse_queue(data: str | None) -> tuple[str, int] | None:
+    """-> (статус обращения: open | answered, страница)."""
+    if not data or not re.match(QUEUE_PATTERN, data):
+        return None
+    _, status, page = data.split(":")
+    return ("open" if status == "o" else "answered"), int(page)
+
+
+def staff_open_data(ticket_id: int) -> str:
+    return f"sv:{ticket_id}"
+
+
+def staff_reply_data(ticket_id: int) -> str:
+    return f"sr:{ticket_id}"
+
+
+def staff_close_data(ticket_id: int) -> str:
+    return f"sx:{ticket_id}"
+
+
+def parse_staff_open(data: str | None) -> int | None:
+    return _id_after_prefix(data, STAFF_OPEN_PATTERN)
+
+
+def parse_staff_reply(data: str | None) -> int | None:
+    return _id_after_prefix(data, STAFF_REPLY_PATTERN)
+
+
+def parse_staff_close(data: str | None) -> int | None:
+    return _id_after_prefix(data, STAFF_CLOSE_PATTERN)

@@ -9,11 +9,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from redis.asyncio import Redis
-from sqlalchemy import and_, case, exists, func, or_, select, update
+from sqlalchemy import BigInteger, and_, case, cast, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.models import Interaction, Match, Profile, User
+from app.models import Interaction, Match, Outbox, Profile, User
 from app.services.ordering import interleave
 
 QUEUE_MIN = 5
@@ -48,11 +48,22 @@ def _conditions(viewer: Profile, settings: dict[str, Any]) -> list:
 
     # Алиас обязателен: в запросе «ждущих» таблица interactions уже присоединена
     seen_by_me = aliased(Interaction)
+    # Оценённых прячем, но только оценки текущего круга: после отката (feed_reset_at)
+    # старые оценки анкету не прячут, и её можно оценить заново
+    rated_now = seen_by_me.kind == "rate"
+    if viewer.feed_reset_at is not None:
+        rated_now = and_(rated_now, seen_by_me.created_at > viewer.feed_reset_at)
+    # Пропущенные (жалоба) возвращаются только через SKIP_RETURN_DAYS и откатом не сбрасываются
+    skipped_now = and_(seen_by_me.kind == "skip", seen_by_me.created_at > skip_border)
     seen = exists().where(
         seen_by_me.viewer_id == viewer.user_id,
         seen_by_me.target_id == Profile.user_id,
-        # оценённых не показываем никогда, пропущенных — пока не прошло SKIP_RETURN_DAYS
-        or_(seen_by_me.kind == "rate", seen_by_me.created_at > skip_border),
+        or_(rated_now, skipped_now),
+    )
+    # С теми, с кем уже взаимная симпатия, ленту не тратим
+    matched = exists().where(
+        Match.user_a == func.least(cast(viewer.user_id, BigInteger), Profile.user_id),
+        Match.user_b == func.greatest(cast(viewer.user_id, BigInteger), Profile.user_id),
     )
     conditions = [
         Profile.user_id != viewer.user_id,
@@ -65,6 +76,7 @@ def _conditions(viewer: Profile, settings: dict[str, Any]) -> list:
         User.is_blocked_bot.is_(False),
         User.last_active_at > active_border,
         ~seen,
+        ~matched,
     ]
     if viewer.looking_for != "any":
         conditions.append(Profile.gender == viewer.looking_for)
@@ -92,7 +104,21 @@ async def _candidates(
         stmt = stmt.where(Profile.user_id.notin_(list(exclude)))
     if only_id is not None:
         stmt = stmt.where(Profile.user_id == only_id)
+    # Старые анкеты (оценённые в прошлом круге) идут после тех, кого человек ещё не видел
+    rated_before = aliased(Interaction)
+    already_rated = case(
+        (
+            exists().where(
+                rated_before.viewer_id == viewer.user_id,
+                rated_before.target_id == Profile.user_id,
+                rated_before.kind == "rate",
+            ),
+            1,
+        ),
+        else_=0,
+    )
     stmt = stmt.order_by(
+        already_rated.asc(),
         (Profile.group_norm == viewer.group_norm).desc(),  # сначала своя группа
         Profile.views_count.asc(),  # потом те, кого меньше показывали
         func.random(),
@@ -172,6 +198,79 @@ async def bump_views(session: AsyncSession, target_id: int) -> None:
     await session.commit()
 
 
+# --- круги ленты: конец ленты и откат ------------------------------------------------------------
+
+
+async def mark_exhausted(session: AsyncSession, user_id: int) -> datetime | None:
+    """Лента закончилась: запоминаем момент (первый, пока не будет отката).
+
+    Возвращает момент, от которого идёт отсчёт до отката."""
+    result = await session.execute(
+        update(Profile)
+        .where(Profile.user_id == user_id)
+        .values(feed_exhausted_at=func.coalesce(Profile.feed_exhausted_at, func.now()))
+        .returning(Profile.feed_exhausted_at)
+    )
+    value = result.scalar_one_or_none()
+    await session.commit()
+    return value
+
+
+async def has_candidates(session: AsyncSession, viewer: Profile, settings: dict[str, Any]) -> bool:
+    return bool(await _candidates(session, viewer, settings, limit=1))
+
+
+async def reset_due_feeds(
+    session: AsyncSession, redis: Redis, settings: dict[str, Any]
+) -> list[int]:
+    """Откат ленты у тех, у кого прошло FEED_RESET_HOURS часов после её конца.
+
+    Каждому, у кого появилось что смотреть, ставится уведомление «анкеты снова доступны».
+    Возвращает id людей, которым откат сделан."""
+    border = datetime.now(UTC) - timedelta(hours=settings["FEED_RESET_HOURS"])
+    result = await session.execute(
+        update(Profile)
+        .where(Profile.feed_exhausted_at.is_not(None), Profile.feed_exhausted_at <= border)
+        .values(feed_reset_at=func.now(), feed_exhausted_at=None)
+        .returning(Profile.user_id)
+    )
+    user_ids = [int(x) for x in result.scalars()]
+    await session.commit()
+
+    for user_id in user_ids:
+        # Очередь строилась до отката и не знает про старые анкеты
+        await redis.delete(queue_key(user_id))
+        viewer = await session.get(Profile, user_id, populate_existing=True)
+        user = await session.get(User, user_id)
+        if (
+            viewer is None
+            or user is None
+            or user.is_blocked_bot
+            or viewer.status != "active"
+            or viewer.approved_at is None
+            or not await has_candidates(session, viewer, settings)
+        ):
+            continue
+        session.add(Outbox(user_id=user_id, type="feed_refresh", payload={}))
+    await session.commit()
+    return user_ids
+
+
+async def mark_incoming_seen(session: AsyncSession, viewer_id: int, rater_id: int) -> None:
+    """Человек открыл карточку из «Мне поставили оценки»: больше в списке её не показываем."""
+    await session.execute(
+        update(Interaction)
+        .where(
+            Interaction.viewer_id == rater_id,
+            Interaction.target_id == viewer_id,
+            Interaction.kind == "rate",
+            Interaction.seen_at.is_(None),
+        )
+        .values(seen_at=func.now())
+    )
+    await session.commit()
+
+
 # --- какую карточку сейчас можно оценить --------------------------------------------------------
 
 
@@ -213,6 +312,8 @@ def _incoming_stmt(viewer_id: int, settings: dict[str, Any]):
             Interaction.kind == "rate",
             Interaction.muted.is_(False),
             Interaction.score >= settings["INCOMING_MIN_SCORE"],
+            # Что человек уже открыл в «Мне поставили оценки», второй раз не показываем
+            Interaction.seen_at.is_(None),
             Profile.status == "active",
             Profile.age > 0,
             Profile.nickname != "",

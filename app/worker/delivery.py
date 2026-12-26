@@ -28,6 +28,8 @@ MAX_ATTEMPTS = 5
 LOCK_KEY = "outbox:lock"
 LOCK_TTL = 60
 KEEP_DAYS = 7
+# Массовые рассылки идут после срочных уведомлений (оценки, матчи, ответы поддержки)
+BULK_TYPES = ("broadcast", "feed_refresh")
 
 
 async def _deliver(
@@ -50,6 +52,38 @@ async def _deliver(
 
     if row.type == "profile_approved":
         await bot.send_message(row.user_id, texts.PROFILE_APPROVED)
+        return
+
+    if row.type == "feed_refresh":
+        # Заодно обновляем главное меню: у старых пользователей нет кнопки «Тех. поддержка»
+        user = await session.get(User, row.user_id)
+        role = user.role if user is not None else "user"
+        await bot.send_message(row.user_id, texts.FEED_REFRESH, reply_markup=keyboards.main_menu(role))
+        return
+
+    if row.type == "broadcast":
+        await bot.send_message(row.user_id, str(payload["text"]))
+        return
+
+    if row.type == "ticket_staff":
+        notice = texts.SUPPORT_STAFF_NEW_NOTICE if payload.get("new") else texts.SUPPORT_STAFF_MORE_NOTICE
+        await bot.send_message(
+            row.user_id,
+            notice.format(id=int(payload["id"])),
+            reply_markup=keyboards.staff_notice_ticket_kb(int(payload["id"])),
+        )
+        return
+
+    if row.type == "ticket_reply":
+        await bot.send_message(
+            row.user_id,
+            texts.SUPPORT_REPLY_NOTICE.format(id=int(payload["id"])),
+            reply_markup=keyboards.ticket_notice_kb(int(payload["id"])),
+        )
+        return
+
+    if row.type == "ticket_closed":
+        await bot.send_message(row.user_id, texts.SUPPORT_CLOSED_NOTICE.format(id=int(payload["id"])))
         return
 
     if row.type == "staff_message":
@@ -99,7 +133,7 @@ async def process_outbox(ctx) -> int:
                     await session.execute(
                         select(Outbox)
                         .where(Outbox.status == "pending", Outbox.send_after <= datetime.now(UTC))
-                        .order_by(Outbox.id)
+                        .order_by(Outbox.type.in_(BULK_TYPES).asc(), Outbox.id)
                         .limit(1)
                         .with_for_update(skip_locked=True)
                     )

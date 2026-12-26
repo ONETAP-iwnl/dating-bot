@@ -1,6 +1,7 @@
 """Показ ленты, входящих оценок и матчей. Общий код для кнопок меню и обработчиков карточек."""
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 from aiogram import Bot
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot import cards, keyboards, texts
 from app.bot.feed_view import build_card
+from app.core import feed_cycle
 from app.services import feed as feed_service
 from app.services import profiles as profiles_service
 from app.storage.base import PhotoStorage
@@ -80,6 +82,9 @@ async def present(
             view.caption, view.markup
         )
 
+    if mode == "i":
+        # Открытая карточка в списке «Мне поставили оценки» больше не показывается
+        await feed_service.mark_incoming_seen(session, viewer_id, target_id)
     return True
 
 
@@ -131,10 +136,20 @@ async def advance(
         except TelegramBadRequest:
             pass
 
-    await bot.send_message(
-        viewer_id,
-        texts.FEED_EMPTY if mode == "f" else texts.INCOMING_EMPTY,
-    )
+    if mode == "f":
+        # Лента закончилась: запоминаем момент, от него идёт отсчёт до отката (FEED_RESET_HOURS)
+        exhausted_at = await feed_service.mark_exhausted(session, viewer_id)
+        if exhausted_at is None:
+            await bot.send_message(viewer_id, texts.FEED_EMPTY)
+        else:
+            left = feed_cycle.remaining(
+                exhausted_at, datetime.now(UTC), settings["FEED_RESET_HOURS"]
+            )
+            await bot.send_message(
+                viewer_id, texts.FEED_EMPTY_WAIT.format(wait=feed_cycle.format_wait(left))
+            )
+    else:
+        await bot.send_message(viewer_id, texts.INCOMING_EMPTY)
     return False
 
 

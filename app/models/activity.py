@@ -47,6 +47,8 @@ class Interaction(Base):
     # Сообщение, прикреплённое к оценке («💌 Написать»)
     message: Mapped[str | None] = mapped_column(Text)
     delivered_at: Mapped[datetime | None] = mapped_column(TZ)
+    # Адресат открыл карточку из «Мне поставили оценки»: в списке она больше не показывается
+    seen_at: Mapped[datetime | None] = mapped_column(TZ)
     created_at: Mapped[datetime] = created_at_column()
 
 
